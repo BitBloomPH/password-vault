@@ -11,11 +11,13 @@
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "vue-tsc -b",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:e2e": "python e2e/run_all.py"
   },
   "dependencies": {
     "dexie": "^4.4.5",
     "pinia": "^4.0.3",
+    "qrcode-generator": "2.0.4",
     "vue": "^3.5.42",
     "vue-router": "^5.3.1"
   },
