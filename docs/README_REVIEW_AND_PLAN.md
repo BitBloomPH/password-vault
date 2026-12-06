@@ -53,7 +53,7 @@ cleared on blur (errors now re-check on input).
 **Decisions:** single user; device testing happens in production, so item 2.7
 (HTTPS dev script) is dropped. Master password policy settled (2.6).
 
-**README must later cover (Phase 1 additions):** change master password in
+**README coverage (done 2026-12-07; kept as a checklist for future edits):** change master password in
 Settings (old backups still open with the old password or the recovery key),
 auto-lock (1/5/15 min, counts background time), recovery key reminder every
 90 days and "Create new key" (export a new backup afterwards; older backups

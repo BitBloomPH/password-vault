@@ -45,7 +45,10 @@ It does not protect against:
 
 - malware or a compromised browser/device while the vault is unlocked;
 - malicious browser extensions with sufficient privileges;
-- screen recording, clipboard inspection, or shoulder surfing;
+- screen recording, clipboard inspection, or shoulder surfing (copied values are
+  cleared from the clipboard after about 30 seconds, but only on a best-effort basis:
+  on iPhone the clear happens on the next tap in the app or when the vault is locked,
+  and any app or clipboard history can read the value before then);
 - an attacker who learns the master password or recovery key;
 - loss of all local browser data when no backup exists.
 

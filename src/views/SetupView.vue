@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import StatusAlert from '@/components/ui/StatusAlert.vue'
 import RestoreBackupButton from '@/components/vault/RestoreBackupButton.vue'
+import EmergencyKitPanel from '@/components/vault/EmergencyKitPanel.vue'
 import { useVaultStore } from '@/stores/vault'
 import { masterPasswordProblem } from '@/utils/masterPassword'
 import { recoveryKeysMatch } from '@/utils/recoveryKey'
@@ -190,6 +191,8 @@ async function onRestored(): Promise<void> {
       >
         {{ copied ? 'Copied' : 'Copy recovery key' }}
       </button>
+
+      <EmergencyKitPanel class="mt-4" :recovery-key="recoveryKey" />
 
       <button
         type="button"

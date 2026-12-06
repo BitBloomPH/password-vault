@@ -3,10 +3,10 @@ import type { StoredVaultEntry, VaultBackupFile, VaultMetadata } from '@/types/v
 import type { StorageAdapter } from './StorageAdapter'
 
 /** Non-secret app settings only. Never store secrets or plaintext vault data here. */
-interface SettingRecord {
-  key: 'lastBackupAt'
-  value: string
-}
+type SettingRecord =
+  | { key: 'lastBackupAt'; value: string }
+  | { key: 'autoLockMinutes'; value: number }
+  | { key: 'recoveryCheckSnoozedUntil'; value: string }
 
 class VaultDatabase extends Dexie {
   metadata!: EntityTable<VaultMetadata, 'id'>
@@ -69,11 +69,31 @@ class IndexedDbStorage implements StorageAdapter {
   }
 
   async getLastBackupAt(): Promise<string | undefined> {
-    return (await db.settings.get('lastBackupAt'))?.value
+    const record = await db.settings.get('lastBackupAt')
+    return typeof record?.value === 'string' ? record.value : undefined
   }
 
   async setLastBackupAt(isoTimestamp: string): Promise<void> {
     await db.settings.put({ key: 'lastBackupAt', value: isoTimestamp })
+  }
+
+  async getAutoLockMinutes(): Promise<number | undefined> {
+    const record = await db.settings.get('autoLockMinutes')
+    return typeof record?.value === 'number' ? record.value : undefined
+  }
+
+  async setAutoLockMinutes(minutes: number): Promise<void> {
+    await db.settings.put({ key: 'autoLockMinutes', value: minutes })
+  }
+
+  async getRecoveryCheckSnoozedUntil(): Promise<string | undefined> {
+    const record = await db.settings.get('recoveryCheckSnoozedUntil')
+    return typeof record?.value === 'string' ? record.value : undefined
+  }
+
+  async setRecoveryCheckSnoozedUntil(isoTimestamp: string | undefined): Promise<void> {
+    if (isoTimestamp === undefined) await db.settings.delete('recoveryCheckSnoozedUntil')
+    else await db.settings.put({ key: 'recoveryCheckSnoozedUntil', value: isoTimestamp })
   }
 }
 
