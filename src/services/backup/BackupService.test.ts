@@ -4,6 +4,7 @@ import { VaultService } from '@/services/vault/VaultService'
 import { InMemoryStorageAdapter } from '@/test/fakeStorageAdapter'
 import type { VaultBackupFile } from '@/types/vault'
 import type { DeliveryPlatform } from './deliverBackupFile'
+import { CURRENT_METADATA_VERSION } from '@/services/vault/migrations'
 
 const MASTER_PASSWORD = 'correct-horse-battery-staple-1'
 const ENTRY = { title: 'Example', username: 'user', password: 's3cr3t-value', url: '', notes: '' }
@@ -107,7 +108,26 @@ describe('BackupService', () => {
     })
 
     it('rejects vault metadata newer than this app', () => {
-      expect(() => parseBackup(variant((b) => (b.metadata.version = 2 as never)))).toThrow(NEWER)
+      expect(() =>
+        parseBackup(variant((b) => (b.metadata.version = (CURRENT_METADATA_VERSION + 1) as never))),
+      ).toThrow(NEWER)
+    })
+
+    it('accepts a backup made before the recovery key check existed (metadata v1)', () => {
+      const old = variant((b) => {
+        const metadata = b.metadata as unknown as Record<string, unknown>
+        metadata.version = 1
+        delete metadata.recoveryKeyVerifiedAt
+      })
+      const parsed = parseBackup(old)
+      expect(parsed.metadata.version).toBe(CURRENT_METADATA_VERSION)
+      expect(parsed.metadata.recoveryKeyVerifiedAt).toBe(parsed.metadata.createdAt)
+    })
+
+    it('rejects metadata without a recovery key check date', () => {
+      expect(() =>
+        parseBackup(variant((b) => delete (b.metadata as unknown as Record<string, unknown>).recoveryKeyVerifiedAt)),
+      ).toThrow(UNSUPPORTED)
     })
 
     it('rejects an entry without an IV', () => {
@@ -128,6 +148,24 @@ describe('BackupService', () => {
     it('rejects metadata without a master-wrapped key', () => {
       const text = variant((b) => delete (b.metadata as Partial<VaultBackupFile['metadata']>).masterWrappedDek)
       expect(() => parseBackup(text)).toThrow(UNSUPPORTED)
+    })
+
+    it('rejects JSON that is not an object', () => {
+      expect(() => parseBackup('null')).toThrow(UNSUPPORTED)
+      expect(() => parseBackup(`[${validText}]`)).toThrow(UNSUPPORTED)
+    })
+
+    it('rejects a backup without an export date', () => {
+      expect(() => parseBackup(variant((b) => delete (b as Partial<VaultBackupFile>).exportedAt))).toThrow(UNSUPPORTED)
+    })
+
+    it('rejects entries that are not a list', () => {
+      expect(() => parseBackup(variant((b) => (b.entries = {} as never)))).toThrow(UNSUPPORTED)
+    })
+
+    it('rejects a key-derivation method this app does not support', () => {
+      expect(() => parseBackup(variant((b) => (b.metadata.kdf.name = 'Argon2id' as never)))).toThrow(UNSUPPORTED)
+      expect(() => parseBackup(variant((b) => (b.metadata.kdf.hash = 'SHA-1' as never)))).toThrow(UNSUPPORTED)
     })
 
     it('rejects unusable KDF iterations', () => {

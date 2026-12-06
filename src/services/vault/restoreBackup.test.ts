@@ -1,8 +1,9 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { reactive } from 'vue'
 import { VaultService } from './VaultService'
-import { BackupService } from '@/services/backup/BackupService'
+import { BackupService, parseBackup } from '@/services/backup/BackupService'
 import { InMemoryStorageAdapter } from '@/test/fakeStorageAdapter'
+import { CURRENT_METADATA_VERSION } from './migrations'
 import type { VaultBackupFile } from '@/types/vault'
 
 const BACKUP_PASSWORD = 'correct-horse-battery-staple-1'
@@ -112,6 +113,102 @@ describe('VaultService.restoreBackup', () => {
 
     await expect(vault.restoreBackup(swapped, BACKUP_PASSWORD)).rejects.toThrow(DAMAGED)
     expect(await storage.hasVault()).toBe(false)
+  })
+
+  it('replaces the device vault: its entries go and its password no longer opens it', async () => {
+    await existingDeviceVault()
+
+    await vault.restoreBackup(backup, BACKUP_PASSWORD)
+
+    expect((await vault.listEntries()).map((entry) => entry.title)).toEqual([ENTRY.title])
+    expect(await storage.listEntries()).toHaveLength(1)
+    vault.lock()
+    await expect(vault.unlockWithMasterPassword(DEVICE_PASSWORD)).rejects.toThrow()
+  })
+
+  it('restores a backup of an empty vault', async () => {
+    const source = new InMemoryStorageAdapter()
+    await new VaultService(source).setup(BACKUP_PASSWORD)
+    const empty = await new BackupService(source).createBackup()
+    await existingDeviceVault()
+
+    await vault.restoreBackup(empty, BACKUP_PASSWORD)
+
+    expect(await vault.listEntries()).toEqual([])
+  })
+})
+
+/** What a backup file looks like on disk, read back the way the restore screen reads it. */
+const throughFile = (backup: unknown) => parseBackup(JSON.stringify(backup, null, 2))
+
+describe('backup file round trip', () => {
+  it('a file exported on one device restores on another, with both secrets', async () => {
+    const source = new InMemoryStorageAdapter()
+    const sourceVault = new VaultService(source)
+    const key = await sourceVault.setup(BACKUP_PASSWORD)
+    await sourceVault.saveEntry(ENTRY)
+    await sourceVault.saveEntry({ ...ENTRY, title: 'Second', notes: 'line one\nline two ✓' })
+    const file = throughFile(await new BackupService(source).createBackup())
+
+    const target = new VaultService(new InMemoryStorageAdapter())
+    await target.restoreBackup(file, BACKUP_PASSWORD)
+    const entries = await target.listEntries()
+    expect(entries.map((entry) => entry.title)).toEqual(['Example', 'Second'])
+    expect(entries[1].notes).toBe('line one\nline two ✓')
+
+    target.lock()
+    await target.unlockWithRecoveryKey(key)
+    expect(await target.listEntries()).toHaveLength(2)
+  })
+
+  it('a backup made before the recovery key check (metadata v1) restores, opens and is stored upgraded', async () => {
+    const source = new InMemoryStorageAdapter()
+    const sourceVault = new VaultService(source)
+    const key = await sourceVault.setup(BACKUP_PASSWORD)
+    await sourceVault.saveEntry(ENTRY)
+    const old = JSON.parse(JSON.stringify(await new BackupService(source).createBackup()))
+    old.metadata.version = 1
+    delete old.metadata.recoveryKeyVerifiedAt
+
+    const storage = new InMemoryStorageAdapter()
+    const target = new VaultService(storage)
+    await target.restoreBackup(throughFile(old), BACKUP_PASSWORD)
+
+    const stored = await storage.getMetadata()
+    expect(stored?.version).toBe(CURRENT_METADATA_VERSION)
+    expect(stored?.recoveryKeyVerifiedAt).toBe(stored?.createdAt)
+    target.lock()
+    await target.unlockWithMasterPassword(BACKUP_PASSWORD)
+    expect((await target.listEntries())[0].password).toBe(ENTRY.password)
+    target.lock()
+    await target.unlockWithRecoveryKey(key)
+  })
+
+  it('an older backup keeps the master password it was made with', async () => {
+    const source = new InMemoryStorageAdapter()
+    const sourceVault = new VaultService(source)
+    await sourceVault.setup(BACKUP_PASSWORD)
+    const before = throughFile(await new BackupService(source).createBackup())
+    await sourceVault.changeMasterPassword(BACKUP_PASSWORD, DEVICE_PASSWORD)
+
+    const target = new VaultService(new InMemoryStorageAdapter())
+    await expect(target.restoreBackup(before, DEVICE_PASSWORD)).rejects.toThrow(WRONG_SECRET)
+    await target.restoreBackup(before, BACKUP_PASSWORD)
+    expect(target.isUnlocked()).toBe(true)
+  })
+
+  it('an older backup keeps the recovery key it was made with', async () => {
+    const source = new InMemoryStorageAdapter()
+    const sourceVault = new VaultService(source)
+    const oldKey = await sourceVault.setup(BACKUP_PASSWORD)
+    const before = throughFile(await new BackupService(source).createBackup())
+    const newKey = sourceVault.newRecoveryKey()
+    await sourceVault.replaceRecoveryKey(BACKUP_PASSWORD, newKey)
+
+    const target = new VaultService(new InMemoryStorageAdapter())
+    await expect(target.restoreBackup(before, newKey)).rejects.toThrow(WRONG_SECRET)
+    await target.restoreBackup(before, oldKey)
+    expect(target.isUnlocked()).toBe(true)
   })
 })
 
