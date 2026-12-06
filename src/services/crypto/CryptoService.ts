@@ -55,7 +55,9 @@ class CryptoService {
   }
 
   async recoveryKeyToAesKey(recoveryKey: string): Promise<CryptoKey> {
-    const bytes = base64UrlToBytes(recoveryKey.trim())
+    // Whitespace is never part of a key (base64url), so drop all of it: the printed kit
+    // shows the key in groups, and pasted text can pick up line breaks.
+    const bytes = base64UrlToBytes(recoveryKey.replace(/\s+/g, ''))
     if (bytes.byteLength !== RECOVERY_KEY_BYTES) {
       throw new Error('Invalid recovery key.')
     }
