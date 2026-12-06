@@ -126,6 +126,28 @@ describe('VaultService.restoreBackup', () => {
     await expect(vault.unlockWithMasterPassword(DEVICE_PASSWORD)).rejects.toThrow()
   })
 
+  it("clears the device vault's \"Remind me later\", so the restored vault's key check is not hidden", async () => {
+    await existingDeviceVault()
+    await vault.snoozeRecoveryCheck()
+    const overdue = structuredClone(backup)
+    overdue.metadata.recoveryKeyVerifiedAt = new Date(Date.now() - 100 * 24 * 60 * 60 * 1000).toISOString()
+
+    await vault.restoreBackup(overdue, BACKUP_PASSWORD)
+
+    expect(await storage.getRecoveryCheckSnoozedUntil()).toBeUndefined()
+    expect((await vault.recoveryCheckStatus()).due).toBe(true)
+  })
+
+  it('keeps the snooze when a restore fails', async () => {
+    await existingDeviceVault()
+    await vault.snoozeRecoveryCheck()
+    const snoozedUntil = await storage.getRecoveryCheckSnoozedUntil()
+
+    await expect(vault.restoreBackup(backup, 'not-the-right-password')).rejects.toThrow(WRONG_SECRET)
+
+    expect(await storage.getRecoveryCheckSnoozedUntil()).toBe(snoozedUntil)
+  })
+
   it('restores a backup of an empty vault', async () => {
     const source = new InMemoryStorageAdapter()
     await new VaultService(source).setup(BACKUP_PASSWORD)
