@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import StatusAlert from '@/components/ui/StatusAlert.vue'
 import RestoreBackupButton from '@/components/vault/RestoreBackupButton.vue'
 import { useVaultStore } from '@/stores/vault'
@@ -8,6 +8,8 @@ import { masterPasswordProblem } from '@/utils/masterPassword'
 
 const vault = useVaultStore()
 const router = useRouter()
+// Set by auto-lock, so a locked screen the user didn't ask for is explained.
+const autoLocked = useRoute().query.locked === 'auto'
 const mode = ref<'master' | 'recovery'>('master')
 const secret = ref('')
 const newPassword = ref('')
@@ -72,6 +74,10 @@ async function onRestored(): Promise<void> {
       </button>
     </div>
 
+    <StatusAlert v-if="autoLocked && !error" class="mt-4">
+      Locked automatically after {{ vault.autoLockMinutes }} {{ vault.autoLockMinutes === 1 ? 'minute' : 'minutes' }}
+      without activity. You can change this in Settings.
+    </StatusAlert>
     <StatusAlert v-if="error" kind="error" class="mt-4">{{ error }}</StatusAlert>
 
     <form class="mt-5 space-y-4" @submit.prevent="unlock">

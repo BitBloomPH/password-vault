@@ -8,13 +8,13 @@ import {
   type DeliveryPlatform,
   type DeliveryResult,
 } from './deliverBackupFile'
-
-export const CURRENT_BACKUP_VERSION = 1
-export const CURRENT_METADATA_VERSION = 1
+import {
+  CURRENT_BACKUP_VERSION,
+  CURRENT_METADATA_VERSION,
+  migrateBackupFile,
+} from '@/services/vault/migrations'
 
 const UNSUPPORTED_FILE = 'This file is not a supported Local Vault backup.'
-const NEWER_VERSION =
-  'This backup was created by a newer version of the app. Update the app, then try again.'
 
 /** Upper bound so a crafted file cannot freeze the device during the password check. */
 const MAX_KDF_ITERATIONS = 10_000_000
@@ -39,6 +39,7 @@ function isMetadata(value: unknown): boolean {
     isText(kdf.salt) &&
     isBlob(value.masterWrappedDek) &&
     isBlob(value.recoveryWrappedDek) &&
+    isText(value.recoveryKeyVerifiedAt) &&
     isText(value.createdAt) &&
     isText(value.updatedAt)
   )
@@ -46,8 +47,6 @@ function isMetadata(value: unknown): boolean {
 
 const isEntry = (value: unknown): boolean =>
   isObject(value) && isText(value.id) && isBlob(value.payload) && isText(value.createdAt) && isText(value.updatedAt)
-
-const isNewer = (version: unknown, current: number): boolean => typeof version === 'number' && version > current
 
 /**
  * Parses and strictly checks a backup file's structure. It does not decrypt anything;
@@ -62,18 +61,15 @@ export function parseBackup(text: string): VaultBackupFile {
   }
 
   if (!isObject(parsed) || parsed.format !== 'local-password-vault') throw new Error(UNSUPPORTED_FILE)
-  if (
-    isNewer(parsed.version, CURRENT_BACKUP_VERSION) ||
-    (isObject(parsed.metadata) && isNewer(parsed.metadata.version, CURRENT_METADATA_VERSION))
-  ) {
-    throw new Error(NEWER_VERSION)
-  }
 
-  const entries = parsed.entries
+  // Upgrade older backups (and refuse newer ones) first, then check the current structure.
+  const backup = migrateBackupFile(parsed)
+
+  const entries = backup.entries
   if (
-    parsed.version !== CURRENT_BACKUP_VERSION ||
-    !isText(parsed.exportedAt) ||
-    !isMetadata(parsed.metadata) ||
+    backup.version !== CURRENT_BACKUP_VERSION ||
+    !isText(backup.exportedAt) ||
+    !isMetadata(backup.metadata) ||
     !Array.isArray(entries) ||
     !entries.every(isEntry) ||
     new Set(entries.map((entry: Json) => entry.id)).size !== entries.length
@@ -81,7 +77,7 @@ export function parseBackup(text: string): VaultBackupFile {
     throw new Error(UNSUPPORTED_FILE)
   }
 
-  return parsed as unknown as VaultBackupFile
+  return backup as unknown as VaultBackupFile
 }
 
 export class BackupService {

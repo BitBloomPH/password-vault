@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { VaultService } from './VaultService'
 import { InMemoryStorageAdapter } from '@/test/fakeStorageAdapter'
+import { CURRENT_METADATA_VERSION } from './migrations'
+import type { VaultMetadata } from '@/types/vault'
 
 const MASTER_PASSWORD = 'correct-horse-battery-staple-1'
 const OTHER_PASSWORD = 'wrong-horse-battery-staple-2'
@@ -31,6 +33,18 @@ describe('VaultService', () => {
     await expect(vault.unlockWithMasterPassword(OTHER_PASSWORD)).rejects.toThrow('Incorrect master password.')
   })
 
+  it('refuses to unlock a vault saved by a newer app version', async () => {
+    const recoveryKey = await vault.setup(MASTER_PASSWORD)
+    vault.lock()
+    const metadata = await storage.getMetadata()
+    await storage.setMetadata({ ...metadata!, version: (CURRENT_METADATA_VERSION + 1) as 2 })
+
+    const newer = 'This vault was saved by a newer version of the app.'
+    await expect(vault.unlockWithMasterPassword(MASTER_PASSWORD)).rejects.toThrow(newer)
+    await expect(vault.unlockWithRecoveryKey(recoveryKey)).rejects.toThrow(newer)
+    expect(vault.isUnlocked()).toBe(false)
+  })
+
   it('unlocks with a valid recovery key', async () => {
     const recoveryKey = await vault.setup(MASTER_PASSWORD)
     vault.lock()
@@ -46,6 +60,19 @@ describe('VaultService', () => {
     expect(await vault.setup(MASTER_PASSWORD, recoveryKey)).toBe(recoveryKey)
     vault.lock()
     await vault.unlockWithRecoveryKey(recoveryKey)
+    expect(vault.isUnlocked()).toBe(true)
+  })
+
+  it('accepts a recovery key typed with spaces or line breaks, e.g. from the printed kit', async () => {
+    const recoveryKey = await vault.setup(MASTER_PASSWORD)
+    vault.lock()
+    const grouped = recoveryKey.match(/.{1,4}/g)!.join(' ')
+
+    await vault.unlockWithRecoveryKey(`${grouped.slice(0, 20)}\n${grouped.slice(20)}`)
+    expect(vault.isUnlocked()).toBe(true)
+
+    vault.lock()
+    await vault.recoverAndResetMasterPassword(grouped, OTHER_PASSWORD)
     expect(vault.isUnlocked()).toBe(true)
   })
 
@@ -78,6 +105,35 @@ describe('VaultService', () => {
     await expect(vault.unlockWithMasterPassword(MASTER_PASSWORD)).rejects.toThrow('Incorrect master password.')
   })
 
+  it('refuses a password change with the wrong current password and changes nothing', async () => {
+    await vault.setup(MASTER_PASSWORD)
+    const before = structuredClone(await storage.getMetadata())
+
+    await expect(
+      vault.changeMasterPassword('not-the-current-password', OTHER_PASSWORD),
+    ).rejects.toThrow('Incorrect master password.')
+    expect(await storage.getMetadata()).toEqual(before)
+  })
+
+  it('keeps the recovery key working after a master password change', async () => {
+    const recoveryKey = await vault.setup(MASTER_PASSWORD)
+    await vault.saveEntry(ENTRY)
+    await vault.changeMasterPassword(MASTER_PASSWORD, OTHER_PASSWORD)
+
+    vault.lock()
+    await vault.unlockWithRecoveryKey(recoveryKey)
+    expect((await vault.listEntries())[0].password).toBe(ENTRY.password)
+  })
+
+  it('stays unlocked after a master password change', async () => {
+    await vault.setup(MASTER_PASSWORD)
+    await vault.saveEntry(ENTRY)
+    await vault.changeMasterPassword(MASTER_PASSWORD, OTHER_PASSWORD)
+
+    expect(vault.isUnlocked()).toBe(true)
+    expect(await vault.listEntries()).toHaveLength(1)
+  })
+
   it('never persists the plaintext password in storage', async () => {
     await vault.setup(MASTER_PASSWORD)
     await vault.saveEntry(ENTRY)
@@ -94,6 +150,134 @@ describe('VaultService', () => {
 
     expect(vault.isUnlocked()).toBe(false)
     await expect(vault.listEntries()).rejects.toThrow('Vault is locked.')
+  })
+
+  it('upgrades a stored v1 vault when it is unlocked, and saves the upgrade', async () => {
+    await vault.setup(MASTER_PASSWORD)
+    vault.lock()
+    const { recoveryKeyVerifiedAt: _dropped, ...rest } = (await storage.getMetadata())!
+    await storage.setMetadata({ ...rest, version: 1 } as unknown as VaultMetadata)
+
+    await vault.unlockWithMasterPassword(MASTER_PASSWORD)
+    const saved = await storage.getMetadata()
+    expect(saved?.version).toBe(2)
+    expect(saved?.recoveryKeyVerifiedAt).toBe(saved?.createdAt)
+  })
+
+  describe('recovery key check', () => {
+    const DAY = 24 * 60 * 60 * 1000
+    const inDays = (days: number) => new Date(Date.now() + days * DAY)
+
+    it('counts setup as the first check, so nothing is due yet', async () => {
+      await vault.setup(MASTER_PASSWORD)
+      const status = await vault.recoveryCheckStatus()
+      expect(Date.now() - Date.parse(status.verifiedAt)).toBeLessThan(60_000)
+      expect(status.due).toBe(false)
+    })
+
+    it('is due 90 days after the last check', async () => {
+      await vault.setup(MASTER_PASSWORD)
+      expect((await vault.recoveryCheckStatus(inDays(89))).due).toBe(false)
+      expect((await vault.recoveryCheckStatus(inDays(91))).due).toBe(true)
+    })
+
+    it('"remind me later" hides it for 7 days', async () => {
+      await vault.setup(MASTER_PASSWORD)
+      await vault.snoozeRecoveryCheck(inDays(91))
+      expect((await vault.recoveryCheckStatus(inDays(97))).due).toBe(false)
+      expect((await vault.recoveryCheckStatus(inDays(99))).due).toBe(true)
+    })
+
+    it('a correct key (pasted with stray spaces) resets the date and clears the snooze', async () => {
+      const key = await vault.setup(MASTER_PASSWORD)
+      await vault.snoozeRecoveryCheck(inDays(91))
+      const before = (await storage.getMetadata())!.recoveryKeyVerifiedAt
+
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      await vault.verifyRecoveryKey(`  ${key.slice(0, 10)}\n${key.slice(10)} `)
+
+      const after = (await storage.getMetadata())!.recoveryKeyVerifiedAt
+      expect(Date.parse(after)).toBeGreaterThan(Date.parse(before))
+      expect(await storage.getRecoveryCheckSnoozedUntil()).toBeUndefined()
+    })
+
+    it('a wrong or malformed key is refused and changes nothing', async () => {
+      await vault.setup(MASTER_PASSWORD)
+      const before = structuredClone(await storage.getMetadata())
+      const NOT_IT = 'That is not the recovery key for this vault.'
+
+      await expect(vault.verifyRecoveryKey(vault.newRecoveryKey())).rejects.toThrow(NOT_IT)
+      await expect(vault.verifyRecoveryKey('not-a-real-recovery-key')).rejects.toThrow(NOT_IT)
+      expect(await storage.getMetadata()).toEqual(before)
+    })
+  })
+
+  describe('new recovery key', () => {
+    it('replaces the key: the new one opens the vault, the old one no longer does', async () => {
+      const oldKey = await vault.setup(MASTER_PASSWORD)
+      await vault.saveEntry(ENTRY)
+      const newKey = vault.newRecoveryKey()
+
+      await vault.replaceRecoveryKey(MASTER_PASSWORD, newKey)
+      vault.lock()
+
+      await expect(vault.unlockWithRecoveryKey(oldKey)).rejects.toThrow('Invalid recovery key.')
+      await vault.unlockWithRecoveryKey(newKey)
+      expect((await vault.listEntries())[0].password).toBe(ENTRY.password)
+    })
+
+    it('keeps the master password working and counts as a key check', async () => {
+      await vault.setup(MASTER_PASSWORD)
+      await vault.snoozeRecoveryCheck(new Date(Date.now() + 91 * 24 * 60 * 60 * 1000))
+      await vault.replaceRecoveryKey(MASTER_PASSWORD, vault.newRecoveryKey())
+
+      const status = await vault.recoveryCheckStatus()
+      expect(Date.now() - Date.parse(status.verifiedAt)).toBeLessThan(60_000)
+      expect(await storage.getRecoveryCheckSnoozedUntil()).toBeUndefined()
+      vault.lock()
+      await vault.unlockWithMasterPassword(MASTER_PASSWORD)
+    })
+
+    it('needs the right master password and changes nothing otherwise', async () => {
+      await vault.setup(MASTER_PASSWORD)
+      const before = structuredClone(await storage.getMetadata())
+
+      await expect(vault.replaceRecoveryKey(OTHER_PASSWORD, vault.newRecoveryKey())).rejects.toThrow(
+        'Incorrect master password.',
+      )
+      expect(await storage.getMetadata()).toEqual(before)
+    })
+
+    it('refuses a malformed new key and changes nothing', async () => {
+      await vault.setup(MASTER_PASSWORD)
+      const before = structuredClone(await storage.getMetadata())
+
+      await expect(vault.replaceRecoveryKey(MASTER_PASSWORD, 'not-a-real-recovery-key')).rejects.toThrow(
+        'Invalid recovery key.',
+      )
+      expect(await storage.getMetadata()).toEqual(before)
+    })
+  })
+
+  describe('auto-lock preference', () => {
+    it('defaults to 5 minutes when never set', async () => {
+      expect(await vault.getAutoLockMinutes()).toBe(5)
+    })
+
+    it('remembers a chosen value', async () => {
+      await vault.setAutoLockMinutes(15)
+      expect(await new VaultService(storage).getAutoLockMinutes()).toBe(15)
+    })
+
+    it('refuses a value that is not one of the choices', async () => {
+      await expect(vault.setAutoLockMinutes(60 as 5)).rejects.toThrow('Unsupported auto-lock time.')
+      expect(await vault.getAutoLockMinutes()).toBe(5)
+    })
+
+    it('ignores a damaged stored value and uses the default', async () => {
+      await storage.setAutoLockMinutes(42)
+      expect(await vault.getAutoLockMinutes()).toBe(5)
+    })
   })
 
   describe('master password policy', () => {

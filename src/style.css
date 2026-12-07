@@ -39,3 +39,64 @@ textarea {
 .safe-top {
   padding-top: max(1rem, env(safe-area-inset-top));
 }
+
+/* Emergency kit: hidden on screen; when printing, it is the only thing on the page. */
+.emergency-kit-print {
+  display: none;
+}
+
+@media print {
+  body {
+    background: #fff;
+  }
+
+  body > :not(.emergency-kit-print) {
+    display: none !important;
+  }
+
+  .emergency-kit-print {
+    display: block;
+    color: #000;
+    font-size: 12pt;
+    line-height: 1.5;
+  }
+
+  .emergency-kit-print h1 {
+    margin: 0;
+    font-size: 20pt;
+  }
+
+  .emergency-kit-print .made-on {
+    margin: 0.25em 0 1.5em;
+    color: #333;
+  }
+
+  .emergency-kit-print h2 {
+    margin: 0;
+    font-size: 13pt;
+  }
+
+  .emergency-kit-print .key {
+    margin: 0.25em 0 1em;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 16pt;
+    letter-spacing: 0.05em;
+    word-break: break-all;
+  }
+
+  .emergency-kit-print .qr {
+    display: block;
+    width: 6cm;
+    height: 6cm;
+    margin: 0 auto 1.5em;
+  }
+
+  .emergency-kit-print ol {
+    margin: 0;
+    padding-left: 1.4em;
+  }
+
+  .emergency-kit-print li {
+    margin-bottom: 0.5em;
+  }
+}
