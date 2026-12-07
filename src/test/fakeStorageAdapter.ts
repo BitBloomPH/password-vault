@@ -10,6 +10,8 @@ export class InMemoryStorageAdapter implements StorageAdapter {
   private metadata: VaultMetadata | undefined
   private entries = new Map<string, StoredVaultEntry>()
   private lastBackupAt: string | undefined
+  private autoLockMinutes: number | undefined
+  private recoveryCheckSnoozedUntil: string | undefined
 
   async hasVault(): Promise<boolean> {
     return this.metadata !== undefined
@@ -51,5 +53,21 @@ export class InMemoryStorageAdapter implements StorageAdapter {
 
   async setLastBackupAt(isoTimestamp: string): Promise<void> {
     this.lastBackupAt = isoTimestamp
+  }
+
+  async getAutoLockMinutes(): Promise<number | undefined> {
+    return this.autoLockMinutes
+  }
+
+  async setAutoLockMinutes(minutes: number): Promise<void> {
+    this.autoLockMinutes = minutes
+  }
+
+  async getRecoveryCheckSnoozedUntil(): Promise<string | undefined> {
+    return this.recoveryCheckSnoozedUntil
+  }
+
+  async setRecoveryCheckSnoozedUntil(isoTimestamp: string | undefined): Promise<void> {
+    this.recoveryCheckSnoozedUntil = isoTimestamp
   }
 }
