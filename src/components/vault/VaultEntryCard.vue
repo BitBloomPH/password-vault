@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import type { VaultEntry } from '@/types/vault'
+import { copyAndClearLater } from '@/composables/useClipboardClear'
 
 const props = defineProps<{
   entry: VaultEntry
@@ -14,8 +15,9 @@ const emit = defineEmits<{
 const revealed = ref(false)
 const copied = ref<string | null>(null)
 
+/** Copied values are cleared from the clipboard ~30 s later (best effort on iPhone). */
 async function copy(value: string, label: string): Promise<void> {
-  await navigator.clipboard.writeText(value)
+  await copyAndClearLater(value)
   copied.value = label
   window.setTimeout(() => {
     copied.value = null

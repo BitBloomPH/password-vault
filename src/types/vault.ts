@@ -12,10 +12,12 @@ export interface KdfConfig {
 
 export interface VaultMetadata {
   id: 'primary'
-  version: 1
+  version: 2
   kdf: KdfConfig
   masterWrappedDek: EncryptedBlob
   recoveryWrappedDek: EncryptedBlob
+  /** Non-secret: when the user last proved they have the recovery key (v2). */
+  recoveryKeyVerifiedAt: string
   createdAt: string
   updatedAt: string
 }

@@ -1,5 +1,6 @@
 import type {
   StoredVaultEntry,
+  VaultBackupFile,
   VaultEntry,
   VaultEntryInput,
   VaultMetadata,
@@ -8,10 +9,24 @@ import { bytesToBase64Url, base64UrlToBytes } from '@/utils/encoding'
 import { cryptoService, MASTER_KDF_ITERATIONS } from '@/services/crypto/CryptoService'
 import type { StorageAdapter } from '@/services/storage/StorageAdapter'
 import { indexedDbStorage } from '@/services/storage/IndexedDbStorage'
+import { masterPasswordProblem } from '@/utils/masterPassword'
+import { AUTO_LOCK_CHOICES, parseAutoLockMinutes, type AutoLockMinutes } from '@/utils/autoLock'
+import { isRecoveryCheckDue, recoveryCheckSnoozeUntil } from '@/utils/recoveryCheck'
+import { CURRENT_METADATA_VERSION, migrateVaultMetadata } from './migrations'
 
 const MASTER_WRAP_AAD = 'local-password-vault:master-wrap:v1'
 const RECOVERY_WRAP_AAD = 'local-password-vault:recovery-wrap:v1'
 const entryAad = (id: string) => `local-password-vault:entry:${id}:v1`
+
+const WRONG_BACKUP_SECRET =
+  'That master password or recovery key does not open this backup. Nothing was changed.'
+const DAMAGED_BACKUP = 'This backup is damaged and cannot be restored. Nothing was changed.'
+const NOT_THIS_RECOVERY_KEY = 'That is not the recovery key for this vault.'
+
+function assertAcceptableMasterPassword(password: string): void {
+  const problem = masterPasswordProblem(password)
+  if (problem) throw new Error(problem)
+}
 
 export class VaultService {
   private dek: CryptoKey | null = null
@@ -26,22 +41,36 @@ export class VaultService {
     return this.dek !== null
   }
 
-  async setup(masterPassword: string): Promise<string> {
+  /** A fresh recovery key, shown and confirmed by the user before `setup` stores anything. */
+  newRecoveryKey(): string {
+    return cryptoService.generateRecoveryKey()
+  }
+
+  /**
+   * Creates the vault. Pass the recovery key the user has already confirmed they saved
+   * (from `newRecoveryKey`); one is generated when omitted. Returns the recovery key.
+   */
+  async setup(masterPassword: string, recoveryKey = this.newRecoveryKey()): Promise<string> {
+    assertAcceptableMasterPassword(masterPassword)
     if (await this.storage.hasVault()) {
       throw new Error('A vault already exists on this device.')
     }
 
+    let recoveryAesKey: CryptoKey
+    try {
+      recoveryAesKey = await cryptoService.recoveryKeyToAesKey(recoveryKey)
+    } catch {
+      throw new Error('Invalid recovery key.')
+    }
+
     const salt = cryptoService.randomSalt()
     const dekBytes = cryptoService.generateDekBytes()
-    const recoveryKey = cryptoService.generateRecoveryKey()
 
     const masterKey = await cryptoService.deriveMasterKey(
       masterPassword,
       salt,
       MASTER_KDF_ITERATIONS,
     )
-    const recoveryAesKey = await cryptoService.recoveryKeyToAesKey(recoveryKey)
-
     const masterWrappedDek = await cryptoService.encryptBytes(masterKey, dekBytes, MASTER_WRAP_AAD)
     const recoveryWrappedDek = await cryptoService.encryptBytes(
       recoveryAesKey,
@@ -52,7 +81,7 @@ export class VaultService {
     const now = new Date().toISOString()
     const metadata: VaultMetadata = {
       id: 'primary',
-      version: 1,
+      version: CURRENT_METADATA_VERSION,
       kdf: {
         name: 'PBKDF2',
         hash: 'SHA-256',
@@ -61,6 +90,7 @@ export class VaultService {
       },
       masterWrappedDek,
       recoveryWrappedDek,
+      recoveryKeyVerifiedAt: now,
       createdAt: now,
       updatedAt: now,
     }
@@ -110,6 +140,7 @@ export class VaultService {
 
 
   async recoverAndResetMasterPassword(recoveryKey: string, newPassword: string): Promise<void> {
+    assertAcceptableMasterPassword(newPassword)
     const metadata = await this.requireMetadata()
 
     try {
@@ -120,27 +151,7 @@ export class VaultService {
         RECOVERY_WRAP_AAD,
       )
 
-      const newSalt = cryptoService.randomSalt()
-      const newMasterKey = await cryptoService.deriveMasterKey(
-        newPassword,
-        newSalt,
-        MASTER_KDF_ITERATIONS,
-      )
-
-      metadata.kdf = {
-        name: 'PBKDF2',
-        hash: 'SHA-256',
-        iterations: MASTER_KDF_ITERATIONS,
-        salt: bytesToBase64Url(newSalt),
-      }
-      metadata.masterWrappedDek = await cryptoService.encryptBytes(
-        newMasterKey,
-        dekBytes,
-        MASTER_WRAP_AAD,
-      )
-      metadata.updatedAt = new Date().toISOString()
-
-      await this.storage.setMetadata(metadata)
+      await this.storage.setMetadata(await this.rewrapForNewPassword(metadata, dekBytes, newPassword))
       this.dek = await cryptoService.importAesKey(dekBytes)
       dekBytes.fill(0)
     } catch {
@@ -148,8 +159,57 @@ export class VaultService {
     }
   }
 
+  /**
+   * Replaces this device's vault with `backup`, but only after proving that `secret` (the
+   * backup's master password or recovery key) unwraps the backup's DEK and that every entry
+   * decrypts. On any failure storage is untouched. On success the vault is left unlocked.
+   */
+  async restoreBackup(source: VaultBackupFile, secret: string): Promise<void> {
+    // Work on a plain copy: callers may pass UI-reactive proxies, which IndexedDB cannot
+    // store, and the copy guarantees the data written is exactly the data verified.
+    const backup = JSON.parse(JSON.stringify(source)) as VaultBackupFile
+    const dekBytes = await this.unwrapBackupDek(backup.metadata, secret)
+    let dek: CryptoKey
+    try {
+      dek = await cryptoService.importAesKey(dekBytes)
+    } finally {
+      dekBytes.fill(0)
+    }
+
+    try {
+      await Promise.all(
+        backup.entries.map(async (entry) =>
+          (await cryptoService.decryptBytes(dek, entry.payload, entryAad(entry.id))).fill(0),
+        ),
+      )
+    } catch {
+      throw new Error(DAMAGED_BACKUP)
+    }
+
+    await this.storage.replaceFromBackup(backup)
+    await this.storage.setLastBackupAt(backup.exportedAt)
+    // A "Remind me later" belonged to the replaced vault; don't let it hide this one's key check.
+    await this.storage.setRecoveryCheckSnoozedUntil(undefined)
+    this.dek = dek
+  }
+
+  /** Number of stored (encrypted) entries. Non-secret, so it works while locked. */
+  async storedEntryCount(): Promise<number> {
+    return (await this.storage.listEntries()).length
+  }
+
   lock(): void {
     this.dek = null
+  }
+
+  /** Non-secret preference; works while locked. Missing or damaged values give the default. */
+  async getAutoLockMinutes(): Promise<AutoLockMinutes> {
+    return parseAutoLockMinutes(await this.storage.getAutoLockMinutes())
+  }
+
+  async setAutoLockMinutes(minutes: AutoLockMinutes): Promise<void> {
+    if (!AUTO_LOCK_CHOICES.includes(minutes)) throw new Error('Unsupported auto-lock time.')
+    await this.storage.setAutoLockMinutes(minutes)
   }
 
   async listEntries(): Promise<VaultEntry[]> {
@@ -199,52 +259,142 @@ export class VaultService {
     await this.storage.deleteEntry(id)
   }
 
+  /**
+   * Re-wraps the DEK under `newPassword` once `currentPassword` proves it can unwrap it.
+   * Entries and the recovery wrapper are untouched. A wrong current password changes nothing.
+   */
   async changeMasterPassword(currentPassword: string, newPassword: string): Promise<void> {
+    assertAcceptableMasterPassword(newPassword)
     const metadata = await this.requireMetadata()
 
-    await this.unlockWithMasterPassword(currentPassword)
-    const dek = this.requireDek()
-
-    // Re-wrapping requires temporary access to the raw DEK, so unwrap from the existing master wrapper.
-    const oldMasterKey = await cryptoService.deriveMasterKey(
-      currentPassword,
-      base64UrlToBytes(metadata.kdf.salt),
-      metadata.kdf.iterations,
-    )
-    const dekBytes = await cryptoService.decryptBytes(
-      oldMasterKey,
-      metadata.masterWrappedDek,
-      MASTER_WRAP_AAD,
-    )
-
-    const newSalt = cryptoService.randomSalt()
-    const newMasterKey = await cryptoService.deriveMasterKey(
-      newPassword,
-      newSalt,
-      MASTER_KDF_ITERATIONS,
-    )
-
-    metadata.kdf = {
-      name: 'PBKDF2',
-      hash: 'SHA-256',
-      iterations: MASTER_KDF_ITERATIONS,
-      salt: bytesToBase64Url(newSalt),
+    const dekBytes = await this.unwrapWithMasterPassword(metadata, currentPassword)
+    try {
+      await this.storage.setMetadata(await this.rewrapForNewPassword(metadata, dekBytes, newPassword))
+      this.dek = await cryptoService.importAesKey(dekBytes)
+    } finally {
+      dekBytes.fill(0)
     }
-    metadata.masterWrappedDek = await cryptoService.encryptBytes(
-      newMasterKey,
-      dekBytes,
-      MASTER_WRAP_AAD,
-    )
-    metadata.updatedAt = new Date().toISOString()
-
-    await this.storage.setMetadata(metadata)
-    dekBytes.fill(0)
-    void dek
   }
 
+  /** Non-secret: when the recovery key was last confirmed and whether to ask again. Works while locked. */
+  async recoveryCheckStatus(now = new Date()): Promise<{ verifiedAt: string; due: boolean }> {
+    const { recoveryKeyVerifiedAt } = await this.requireMetadata()
+    const snoozedUntil = await this.storage.getRecoveryCheckSnoozedUntil()
+    return { verifiedAt: recoveryKeyVerifiedAt, due: isRecoveryCheckDue(recoveryKeyVerifiedAt, snoozedUntil, now) }
+  }
+
+  /** "Remind me later": hide the recovery key reminder for a week. */
+  async snoozeRecoveryCheck(now = new Date()): Promise<void> {
+    await this.storage.setRecoveryCheckSnoozedUntil(recoveryCheckSnoozeUntil(now))
+  }
+
+  /**
+   * Proves the user still has the recovery key by unwrapping the vault key with it, then
+   * records the date. Nothing secret is stored. A wrong key changes nothing.
+   */
+  async verifyRecoveryKey(recoveryKey: string): Promise<void> {
+    const metadata = await this.requireMetadata()
+    try {
+      // Keys copied from notes or email can pick up spaces or line breaks.
+      const key = await cryptoService.recoveryKeyToAesKey(recoveryKey.replace(/\s+/g, ''))
+      ;(await cryptoService.decryptBytes(key, metadata.recoveryWrappedDek, RECOVERY_WRAP_AAD)).fill(0)
+    } catch {
+      throw new Error(NOT_THIS_RECOVERY_KEY)
+    }
+    await this.saveRecoveryKeyConfirmed(metadata)
+  }
+
+  /**
+   * Re-wraps the vault key under `newRecoveryKey` (from `newRecoveryKey()`, already pasted
+   * back by the user). The master password is needed because the unlocked key cannot be
+   * exported. The old recovery key stops opening this vault; backups made earlier keep it.
+   */
+  async replaceRecoveryKey(masterPassword: string, newRecoveryKey: string): Promise<void> {
+    const metadata = await this.requireMetadata()
+    let newKey: CryptoKey
+    try {
+      newKey = await cryptoService.recoveryKeyToAesKey(newRecoveryKey)
+    } catch {
+      throw new Error('Invalid recovery key.')
+    }
+
+    const dekBytes = await this.unwrapWithMasterPassword(metadata, masterPassword)
+    try {
+      metadata.recoveryWrappedDek = await cryptoService.encryptBytes(newKey, dekBytes, RECOVERY_WRAP_AAD)
+    } finally {
+      dekBytes.fill(0)
+    }
+    // The user just pasted the new key back, so it counts as a confirmed check.
+    await this.saveRecoveryKeyConfirmed(metadata)
+  }
+
+  private async saveRecoveryKeyConfirmed(metadata: VaultMetadata): Promise<void> {
+    const now = new Date().toISOString()
+    await this.storage.setMetadata({ ...metadata, recoveryKeyVerifiedAt: now, updatedAt: now })
+    await this.storage.setRecoveryCheckSnoozedUntil(undefined)
+  }
+
+  /** The raw DEK, if `password` is the master password. Callers must zero it after use. */
+  private async unwrapWithMasterPassword(metadata: VaultMetadata, password: string): Promise<Uint8Array> {
+    try {
+      const key = await cryptoService.deriveMasterKey(
+        password,
+        base64UrlToBytes(metadata.kdf.salt),
+        metadata.kdf.iterations,
+      )
+      return await cryptoService.decryptBytes(key, metadata.masterWrappedDek, MASTER_WRAP_AAD)
+    } catch {
+      throw new Error('Incorrect master password.')
+    }
+  }
+
+  /** Metadata with the DEK wrapped under a fresh salt and key derived from `newPassword`. */
+  private async rewrapForNewPassword(
+    metadata: VaultMetadata,
+    dekBytes: Uint8Array,
+    newPassword: string,
+  ): Promise<VaultMetadata> {
+    const salt = cryptoService.randomSalt()
+    const masterKey = await cryptoService.deriveMasterKey(newPassword, salt, MASTER_KDF_ITERATIONS)
+    return {
+      ...metadata,
+      kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations: MASTER_KDF_ITERATIONS, salt: bytesToBase64Url(salt) },
+      masterWrappedDek: await cryptoService.encryptBytes(masterKey, dekBytes, MASTER_WRAP_AAD),
+      updatedAt: new Date().toISOString(),
+    }
+  }
+
+  /** Tries `secret` as the backup's recovery key, then as its master password. */
+  private async unwrapBackupDek(metadata: VaultMetadata, secret: string): Promise<Uint8Array> {
+    try {
+      const recoveryAesKey = await cryptoService.recoveryKeyToAesKey(secret)
+      return await cryptoService.decryptBytes(recoveryAesKey, metadata.recoveryWrappedDek, RECOVERY_WRAP_AAD)
+    } catch {
+      // Not this backup's recovery key; try it as a master password below.
+    }
+
+    try {
+      const masterKey = await cryptoService.deriveMasterKey(
+        secret,
+        base64UrlToBytes(metadata.kdf.salt),
+        metadata.kdf.iterations,
+      )
+      return await cryptoService.decryptBytes(masterKey, metadata.masterWrappedDek, MASTER_WRAP_AAD)
+    } catch {
+      throw new Error(WRONG_BACKUP_SECRET)
+    }
+  }
+
+  /**
+   * Reads the vault metadata, upgraded to the current format. An upgrade is saved straight
+   * away, so it runs once per format change; a vault from a newer app version is refused.
+   */
   private async requireMetadata(): Promise<VaultMetadata> {
-    const metadata = await this.storage.getMetadata()
-    if (!metadata) throw new Error('No vault exists on this device.')
+    const stored = await this.storage.getMetadata()
+    if (!stored) throw new Error('No vault exists on this device.')
+
+    const metadata = migrateVaultMetadata({ ...stored }) as unknown as VaultMetadata
+    if (metadata.version !== stored.version) await this.storage.setMetadata(metadata)
     return metadata
   }
 

@@ -9,4 +9,13 @@ export interface StorageAdapter {
   deleteEntry(id: string): Promise<void>
   clearEntries(): Promise<void>
   replaceFromBackup(backup: VaultBackupFile): Promise<void>
+  /** Non-secret: ISO timestamp of the last export or restored backup. */
+  getLastBackupAt(): Promise<string | undefined>
+  setLastBackupAt(isoTimestamp: string): Promise<void>
+  /** Non-secret preference: minutes of inactivity before the vault locks itself. */
+  getAutoLockMinutes(): Promise<number | undefined>
+  setAutoLockMinutes(minutes: number): Promise<void>
+  /** Non-secret: ISO time until which the recovery key reminder is hidden. `undefined` clears it. */
+  getRecoveryCheckSnoozedUntil(): Promise<string | undefined>
+  setRecoveryCheckSnoozedUntil(isoTimestamp: string | undefined): Promise<void>
 }
