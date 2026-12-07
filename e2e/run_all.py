@@ -13,7 +13,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DEV_PORT = 5173
-DEV_SCRIPTS = ('setup_flow.py', 'restore_flow.py', 'share_flow.py')  # share_flow reuses restore_flow's backup file
+DEV_SCRIPTS = ('setup_flow.py', 'restore_flow.py', 'share_flow.py', 'change_password_flow.py', 'auto_lock_flow.py', 'recovery_key_flow.py', 'clipboard_flow.py', 'generator_flow.py', 'emergency_kit_flow.py')  # share_flow reuses restore_flow's backup file
 BUILD_SCRIPTS = ('update_flow.py',)  # builds dist/ and serves it itself
 
 

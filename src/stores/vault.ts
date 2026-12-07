@@ -5,6 +5,7 @@ import { vaultService } from '@/services/vault/VaultService'
 import { backupService, parseBackup } from '@/services/backup/BackupService'
 import type { DeliveryResult } from '@/services/backup/deliverBackupFile'
 import { requestPersistentStorage } from '@/services/storage/persistence'
+import { DEFAULT_AUTO_LOCK_MINUTES, type AutoLockMinutes } from '@/utils/autoLock'
 
 export const useVaultStore = defineStore('vault', () => {
   const initialized = ref(false)
@@ -13,6 +14,9 @@ export const useVaultStore = defineStore('vault', () => {
   const entries = ref<VaultEntry[]>([])
   const busy = ref(false)
   const lastBackupAt = ref<string | undefined>(undefined)
+  const autoLockMinutes = ref<AutoLockMinutes>(DEFAULT_AUTO_LOCK_MINUTES)
+  const recoveryKeyVerifiedAt = ref<string | undefined>(undefined)
+  const recoveryCheckDue = ref(false)
 
   const entryCount = computed(() => entries.value.length)
 
@@ -20,6 +24,7 @@ export const useVaultStore = defineStore('vault', () => {
     if (bootstrapped.value) return
     initialized.value = await vaultService.isInitialized()
     lastBackupAt.value = await backupService.getLastBackupAt()
+    autoLockMinutes.value = await vaultService.getAutoLockMinutes()
     bootstrapped.value = true
   }
 
@@ -81,6 +86,53 @@ export const useVaultStore = defineStore('vault', () => {
     } finally {
       busy.value = false
     }
+  }
+
+  /** Re-wraps the vault key under a new master password. Wrong current password changes nothing. */
+  async function changeMasterPassword(currentPassword: string, newPassword: string): Promise<void> {
+    busy.value = true
+    try {
+      await vaultService.changeMasterPassword(currentPassword, newPassword)
+    } finally {
+      busy.value = false
+    }
+  }
+
+  /** Reloads when the recovery key was last confirmed and whether the reminder should show. */
+  async function refreshRecoveryCheck(): Promise<void> {
+    const status = await vaultService.recoveryCheckStatus()
+    recoveryKeyVerifiedAt.value = status.verifiedAt
+    recoveryCheckDue.value = status.due
+  }
+
+  async function verifyRecoveryKey(recoveryKey: string): Promise<void> {
+    busy.value = true
+    try {
+      await vaultService.verifyRecoveryKey(recoveryKey)
+      await refreshRecoveryCheck()
+    } finally {
+      busy.value = false
+    }
+  }
+
+  async function snoozeRecoveryCheck(): Promise<void> {
+    await vaultService.snoozeRecoveryCheck()
+    await refreshRecoveryCheck()
+  }
+
+  async function replaceRecoveryKey(masterPassword: string, newRecoveryKey: string): Promise<void> {
+    busy.value = true
+    try {
+      await vaultService.replaceRecoveryKey(masterPassword, newRecoveryKey)
+      await refreshRecoveryCheck()
+    } finally {
+      busy.value = false
+    }
+  }
+
+  async function setAutoLockMinutes(minutes: AutoLockMinutes): Promise<void> {
+    await vaultService.setAutoLockMinutes(minutes)
+    autoLockMinutes.value = minutes
   }
 
   function lock(): void {
@@ -145,6 +197,9 @@ export const useVaultStore = defineStore('vault', () => {
     entries,
     busy,
     lastBackupAt,
+    autoLockMinutes,
+    recoveryKeyVerifiedAt,
+    recoveryCheckDue,
     entryCount,
     bootstrap,
     newRecoveryKey,
@@ -152,6 +207,12 @@ export const useVaultStore = defineStore('vault', () => {
     unlockWithMasterPassword,
     unlockWithRecoveryKey,
     recoverAndResetMasterPassword,
+    changeMasterPassword,
+    setAutoLockMinutes,
+    refreshRecoveryCheck,
+    verifyRecoveryKey,
+    snoozeRecoveryCheck,
+    replaceRecoveryKey,
     lock,
     refreshEntries,
     saveEntry,
