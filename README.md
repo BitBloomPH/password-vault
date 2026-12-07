@@ -29,9 +29,10 @@ A password vault that runs as an installed web app (PWA) on iPhone, built with V
 
 ### iOS storage: read this first
 
-- **Safari and the installed app have separate storage.** A vault created in a Safari tab does not appear in the Home Screen app, and the reverse. Create the vault inside the installed app.
-- **Deleting the Home Screen icon deletes the vault.** So can clearing Safari website data, or iOS reclaiming storage on a full phone. The app asks iOS to keep its storage, but iOS does not promise to.
-- **Backups are the only copy outside the phone.** The vault page warns when no backup has been exported, or the last one is 14 or more days old.
+- **Safari and the installed app have separate storage.** A vault created in a Safari tab does not appear in the Home Screen app, and the reverse. Create the vault inside the installed app. When the site is opened in a Safari tab on iPhone/iPad, a banner says so. A web page can't open the installed app or tell whether it's installed, so the banner points you to the icon.
+- **Deleting the Home Screen icon deletes the vault.** iOS gives the app no warning, so it can't stop this. So can clearing Safari website data, or iOS reclaiming storage on a full phone. The app asks iOS to keep its storage, but iOS does not promise to.
+- **Backups are the only copy outside the phone.** The vault page warns when no backup has been exported, the last one is 14 or more days old, or entries were added or edited since the last backup ("3 changes not in your backup"). Deleted entries aren't counted.
+- **Setup asks about a backup first.** The first screen asks "Have you used this vault before?" and offers restore before creating a new, empty vault.
 
 ## Backups
 

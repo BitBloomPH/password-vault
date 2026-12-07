@@ -9,7 +9,7 @@ import NewRecoveryKeyFlow from '@/components/vault/NewRecoveryKeyFlow.vue'
 import StatusAlert from '@/components/ui/StatusAlert.vue'
 import type { VaultEntry, VaultEntryInput } from '@/types/vault'
 import { useVaultStore } from '@/stores/vault'
-import { describeBackupAge } from '@/utils/backupAge'
+import { countChangesSinceBackup, describeBackupAge, describeUnbackedChanges } from '@/utils/backupAge'
 import { AUTO_LOCK_CHOICES, type AutoLockMinutes } from '@/utils/autoLock'
 import { clearCopiedNow } from '@/composables/useClipboardClear'
 
@@ -29,6 +29,9 @@ const recoveryKeyCheckedOn = computed(() =>
 )
 const search = ref('')
 const backupAge = computed(() => describeBackupAge(vault.lastBackupAt))
+const unbackedChanges = computed(() => countChangesSinceBackup(vault.entries, vault.lastBackupAt))
+// Warn when the backup is old, or when it's missing recent changes.
+const backupAtRisk = computed(() => backupAge.value.stale || unbackedChanges.value > 0)
 
 const filteredEntries = computed(() => {
   const term = search.value.trim().toLowerCase()
@@ -259,10 +262,12 @@ async function exportBackup(): Promise<void> {
 
     <p
       class="mt-4 rounded-xl px-3 py-2 text-sm"
-      :class="backupAge.stale ? 'border border-amber-200 bg-amber-50 text-amber-900' : 'text-slate-500'"
+      :class="backupAtRisk ? 'border border-amber-200 bg-amber-50 text-amber-900' : 'text-slate-500'"
     >
-      {{ backupAge.label }}<template v-if="backupAge.stale">
-        — this vault exists only on this device. Export a backup and keep it somewhere safe.</template>
+      {{ backupAge.label }}<template v-if="unbackedChanges > 0"> · <strong>{{ describeUnbackedChanges(unbackedChanges) }}</strong></template>
+      <template v-if="backupAtRisk">
+        — this vault lives only on this device, and removing the app from your Home Screen deletes it. Export a backup
+        and keep it somewhere safe.</template>
     </p>
 
     <div class="mt-5 flex gap-2">

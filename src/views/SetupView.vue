@@ -15,8 +15,11 @@ const confirmPassword = ref('')
 const error = ref('')
 const passwordError = ref('')
 const confirmPasswordError = ref('')
-/** 'password' → 'key' (shown) → 'confirm' (pasted back). Nothing is stored until 'confirm' succeeds. */
-const step = ref<'password' | 'key' | 'confirm'>('password')
+/**
+ * 'start' asks about an existing backup first, so a reinstall restores instead of creating an empty vault.
+ * Then 'password' → 'key' (shown) → 'confirm' (pasted back). Nothing is stored until 'confirm' succeeds.
+ */
+const step = ref<'start' | 'password' | 'key' | 'confirm'>('start')
 const recoveryKey = ref('')
 const typedKey = ref('')
 const copied = ref(false)
@@ -115,7 +118,31 @@ async function onRestored(): Promise<void> {
 
 <template>
   <section class="mx-auto max-w-lg rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-    <template v-if="step === 'password'">
+    <template v-if="step === 'start'">
+      <h2 class="text-2xl font-bold tracking-tight text-slate-950">Have you used this vault before?</h2>
+      <p class="mt-2 text-sm leading-6 text-slate-600">
+        If you removed the app from your Home Screen, cleared Safari data or moved to a new phone, your passwords are
+        only in your backup file. Restore it first. Creating a new vault starts empty.
+      </p>
+
+      <div class="mt-5 rounded-2xl border border-slate-200 p-4">
+        <p class="text-sm font-semibold text-slate-800">Yes, restore my backup</p>
+        <p class="mt-1 text-xs leading-5 text-slate-500">
+          Choose your .pvault file and unlock it with its master password or recovery key.
+        </p>
+        <RestoreBackupButton class="mt-3" @restored="onRestored" />
+      </div>
+
+      <button
+        type="button"
+        class="mt-4 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700"
+        @click="step = 'password'"
+      >
+        No, this is my first time. Create a new vault
+      </button>
+    </template>
+
+    <template v-else-if="step === 'password'">
       <p class="text-sm font-medium text-slate-500">Step 1 of 3 · First-time setup</p>
       <h2 class="mt-1 text-2xl font-bold tracking-tight text-slate-950">Create your local vault</h2>
       <p class="mt-2 text-sm leading-6 text-slate-600">
@@ -161,13 +188,13 @@ async function onRestored(): Promise<void> {
         <button class="w-full rounded-xl bg-slate-950 px-4 py-3 font-semibold text-white">Next</button>
       </form>
 
-      <div class="mt-6 border-t border-slate-200 pt-5">
-        <p class="text-sm font-semibold text-slate-800">Already have a backup?</p>
-        <p class="mt-1 text-xs leading-5 text-slate-500">
-          Restore an encrypted .pvault file on a new device, or after this browser's data was cleared.
-        </p>
-        <RestoreBackupButton class="mt-3" @restored="onRestored" />
-      </div>
+      <button
+        type="button"
+        class="mt-4 w-full text-sm font-semibold text-slate-600"
+        @click="step = 'start'"
+      >
+        I have a backup to restore
+      </button>
     </template>
 
     <template v-else-if="step === 'key'">

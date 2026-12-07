@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BrowserTabBanner from './BrowserTabBanner.vue'
 import UpdateBanner from './UpdateBanner.vue'
 
 const version = __APP_VERSION__
@@ -18,6 +19,7 @@ const builtLabel = new Date(builtAt).toLocaleString(undefined, { dateStyle: 'med
       </span>
     </header>
 
+    <BrowserTabBanner />
     <UpdateBanner />
 
     <main class="mx-auto w-full max-w-3xl px-4 pb-8 sm:px-6">

@@ -42,6 +42,7 @@ with sync_playwright() as p:
     page.on('console', lambda m: m.type == 'error' and errors.append(m.text))
     page.goto(f'{URL}/setup')
     page.wait_for_load_state('networkidle')
+    page.get_by_role('button', name='Create a new vault').click()
 
     def coarse_pointer():
         assert page.evaluate("matchMedia('(pointer: coarse)').matches"), 'not a touch context'

@@ -4,9 +4,30 @@ Written 2026-09-22 from a review of `README.md` against the actual source,
 config, CI, and hosting files. Load this file at the start of a session to
 resume the work.
 
-## Status: resume here (updated 2026-12-07)
+## Status: resume here (updated 2026-12-08)
 
-**Next up:** all planned code, tests and README work is done, including the
+**Next up: data-loss review, item 2 (clearing Safari data).** Started
+2026-12-07: going through every way the local vault can be lost, one at a time.
+
+| # | How local data is lost | Status |
+| --- | --- | --- |
+| — | Restore backup replaces the vault; deleting one entry | Intended (confirmed, export-first offered) |
+| 1 | Removing the Home Screen icon (iOS runs no code, can't be warned) | Done: "N changes not in your backup" in the backup line (`countChangesSinceBackup` in `utils/backupAge.ts`); setup opens on "Have you used this vault before?" with restore first |
+| 2 | Clearing Safari data (Clear History and Website Data / Website Data) | **Next** |
+| 3 | Safari tab instead of the app (separate storage, ~7-day eviction) | Done: `BrowserTabBanner.vue` via `utils/displayMode.ts` (iOS Safari tab only; can't detect install or open the app) |
+| 4 | Private browsing | To do |
+| 5 | Phone storage nearly full (iOS may evict; `persist()` already requested) | To do |
+| 6 | Erasing the phone / new phone | To do |
+| 7 | Different web address (looks empty, not deleted) | To do |
+| 8 | Different browser or device (looks empty, not deleted) | To do |
+
+Also fixed 2026-12-07: unlayered `button { font: inherit }` in `style.css`
+overrode Tailwind `text-*` on all buttons (moved to `@layer base`; inputs stay
+16px so iOS doesn't zoom). Buttons now show their intended sizes app-wide.
+E2E scripts click "Create a new vault" after opening `/setup`; not yet run
+after this change (`npm run test:e2e`).
+
+Earlier: all planned code, tests and README work is done, including the
 backup/restore test review. Open: the on-device checks below, and the optional
 items in the README's "Suggested next steps" (security review, Argon2id,
 passkey, Part C).
@@ -49,6 +70,8 @@ cleared on blur (errors now re-check on input).
    "Save as image" opens the share sheet; the iPhone camera reads the QR code.
 6. Auto-lock after time in the background; clipboard cleared on the next tap
    after ~30 s; recovery key reminder and "Create new key".
+7. Safari tab banner shows in a Safari tab and not in the Home Screen app.
+8. Button text sizes look right after the `style.css` layer fix.
 
 **Decisions:** single user; device testing happens in production, so item 2.7
 (HTTPS dev script) is dropped. Master password policy settled (2.6).

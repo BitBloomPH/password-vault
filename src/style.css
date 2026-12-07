@@ -26,7 +26,14 @@ body {
     #f8fafc;
 }
 
-button,
+/* In the base layer so Tailwind text-* utilities on buttons still apply. */
+@layer base {
+  button {
+    font: inherit;
+  }
+}
+
+/* Unlayered on purpose: keeps inputs at the inherited 16px so iOS doesn't zoom on focus. */
 input,
 textarea {
   font: inherit;

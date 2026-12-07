@@ -44,6 +44,7 @@ with sync_playwright() as p:
     def kit_offered_at_setup():
         page.goto(f'{URL}/setup')
         page.wait_for_load_state('networkidle')
+        page.get_by_role('button', name='Create a new vault').click()
         pw = page.locator('input[type=password]')
         pw.nth(0).fill(PW)
         pw.nth(1).fill(PW)
