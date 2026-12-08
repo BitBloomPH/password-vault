@@ -6,20 +6,44 @@ resume the work.
 
 ## Status: resume here (updated 2026-12-08)
 
-**Next up: data-loss review, item 2 (clearing Safari data).** Started
+**Next update: entry types (noted 2026-12-09, not started).** Not every
+saved item is a website login. The entry form needs types:
+
+| Type | Likely fields (to confirm) |
+| --- | --- |
+| Website login (today's form) | Name, username, password, URL, notes |
+| Wi-Fi | Network name (SSID), password, security type, notes |
+| Credit card | Name on card, card number, expiry, CVV/CVC, PIN, notes |
+| Personal password | Name, password, notes (no username/URL) |
+
+Today every entry has the same fields (`VaultEntry` in `src/types/vault.ts`:
+title, username, password, url, notes); they all live inside the encrypted
+payload. To work out before building:
+- Field list per type (above is a starting point, not agreed).
+- Payload change: add a `type`; existing entries and old backups read as
+  "Website login". Keep it versioned/migratable (AGENTS.md).
+- Sensitive fields masked by default with Show/Copy: password, card number,
+  CVV, PIN.
+- Entry card actions per type ("Copy username"/"Open site" are login-only).
+- Search across the new fields; maybe a type filter.
+- Order per the workflow rule: types/service/tests first, then the form, then
+  the card.
+
+**Data-loss review complete (2026-12-09).** Open: set `VITE_HOME_ORIGIN`
+on the host (item 7), run `npm run test:e2e`, and the on-device checks below. Started
 2026-12-07: going through every way the local vault can be lost, one at a time.
 
 | # | How local data is lost | Status |
 | --- | --- | --- |
 | — | Restore backup replaces the vault; deleting one entry | Intended (confirmed, export-first offered) |
 | 1 | Removing the Home Screen icon (iOS runs no code, can't be warned) | Done: "N changes not in your backup" in the backup line (`countChangesSinceBackup` in `utils/backupAge.ts`); setup opens on "Have you used this vault before?" with restore first |
-| 2 | Clearing Safari data (Clear History and Website Data / Website Data) | **Next** |
+| 2 | Clearing Safari data (Clear History and Website Data / Website Data) | Done: same as 1 (no code runs). Backup warning is now an inline amber card naming both causes, with "Export now"; grey line when the backup is current |
 | 3 | Safari tab instead of the app (separate storage, ~7-day eviction) | Done: `BrowserTabBanner.vue` via `utils/displayMode.ts` (iOS Safari tab only; can't detect install or open the app) |
-| 4 | Private browsing | To do |
-| 5 | Phone storage nearly full (iOS may evict; `persist()` already requested) | To do |
-| 6 | Erasing the phone / new phone | To do |
-| 7 | Different web address (looks empty, not deleted) | To do |
-| 8 | Different browser or device (looks empty, not deleted) | To do |
+| 4 | Private browsing | Done: no reliable detection (heuristics vary by iOS version), and the installed app never runs private. Safari tab banner now mentions Private tabs |
+| 5 | Phone storage nearly full (iOS may evict; `persist()` already requested) | Done: store keeps the `persist()` answer (`storagePersistence`); Settings → Storage shows it (`describeStorageProtection` in `persistence.ts`); backup card adds a low-space sentence when not kept |
+| 6 | Erasing the phone / new phone | Done: no code runs and iCloud/Quick Start may not carry web app data; restore-first setup covers the new phone. Gap was a backup saved in "On My iPhone" (erased too): export now shows a notice to keep the file off the phone (app can't see the folder picked) |
+| 7 | Different web address (looks empty, not deleted) | Done: optional public `VITE_HOME_ORIGIN`; at any other origin `OtherAddressBanner.vue` (via `utils/homeOrigin.ts`) says the vault is separate and links home. Needs the variable set on the host (production + preview) |
+| 8 | Different browser or device (looks empty, not deleted) | Done: covered by restore-first setup (its text now names "a different browser or computer"); tab banner says "browser tab", since Chrome/Firefox on iPhone use WebKit too |
 
 Also fixed 2026-12-07: unlayered `button { font: inherit }` in `style.css`
 overrode Tailwind `text-*` on all buttons (moved to `@layer base`; inputs stay
@@ -72,6 +96,10 @@ cleared on blur (errors now re-check on input).
    after ~30 s; recovery key reminder and "Create new key".
 7. Safari tab banner shows in a Safari tab and not in the Home Screen app.
 8. Button text sizes look right after the `style.css` layer fix.
+9. Settings → Storage in the installed app: note whether iOS says "Kept by
+   this browser" or "May be cleared…".
+10. With `VITE_HOME_ORIGIN` set on the host: no banner at the real address;
+    a preview deployment shows "This isn't the vault's usual address".
 
 **Decisions:** single user; device testing happens in production, so item 2.7
 (HTTPS dev script) is dropped. Master password policy settled (2.6).

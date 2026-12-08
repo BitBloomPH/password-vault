@@ -121,7 +121,8 @@ async function onRestored(): Promise<void> {
     <template v-if="step === 'start'">
       <h2 class="text-2xl font-bold tracking-tight text-slate-950">Have you used this vault before?</h2>
       <p class="mt-2 text-sm leading-6 text-slate-600">
-        If you removed the app from your Home Screen, cleared Safari data or moved to a new phone, your passwords are
+        If you removed the app from your Home Screen, cleared Safari data, moved to a new phone, or are using a different
+        browser or computer, your passwords are
         only in your backup file. Restore it first. Creating a new vault starts empty.
       </p>
 

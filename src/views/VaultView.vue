@@ -11,7 +11,7 @@ import type { VaultEntry, VaultEntryInput } from '@/types/vault'
 import { useVaultStore } from '@/stores/vault'
 import { countChangesSinceBackup, describeBackupAge, describeUnbackedChanges } from '@/utils/backupAge'
 import { AUTO_LOCK_CHOICES, type AutoLockMinutes } from '@/utils/autoLock'
-import { clearCopiedNow } from '@/composables/useClipboardClear'
+import { describeStorageProtection } from '@/services/storage/persistence'
 
 const vault = useVaultStore()
 const router = useRouter()
@@ -32,6 +32,10 @@ const backupAge = computed(() => describeBackupAge(vault.lastBackupAt))
 const unbackedChanges = computed(() => countChangesSinceBackup(vault.entries, vault.lastBackupAt))
 // Warn when the backup is old, or when it's missing recent changes.
 const backupAtRisk = computed(() => backupAge.value.stale || unbackedChanges.value > 0)
+// Undefined until the browser answers the keep-storage request made at unlock.
+const storageProtection = computed(() =>
+  vault.storagePersistence ? describeStorageProtection(vault.storagePersistence) : undefined,
+)
 
 const filteredEntries = computed(() => {
   const term = search.value.trim().toLowerCase()
@@ -79,11 +83,6 @@ async function remove(id: string): Promise<void> {
   await vault.deleteEntry(id)
 }
 
-async function lock(): Promise<void> {
-  void clearCopiedNow() // first, while iOS still treats this as the user's tap
-  vault.lock()
-  await router.replace('/unlock')
-}
 
 function toggleSettings(): void {
   notice.value = ''
@@ -134,8 +133,15 @@ function onPasswordChanged(): void {
 
 async function exportBackup(): Promise<void> {
   error.value = ''
+  notice.value = ''
   try {
-    await vault.exportBackup()
+    const result = await vault.exportBackup()
+    // The app can't see which folder was picked, so say where the file must live:
+    // a copy in "On My iPhone" is erased together with the phone.
+    if (result !== 'cancelled') {
+      notice.value =
+        'Backup exported. Keep it off this phone: in the share sheet choose Save to Files → iCloud Drive or Google Drive, or move it to a computer. A copy saved only in "On My iPhone" is lost if the phone is erased or replaced.'
+    }
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : 'Unable to export backup.'
   }
@@ -162,9 +168,6 @@ async function exportBackup(): Promise<void> {
           @click="toggleSettings"
         >
           Settings
-        </button>
-        <button class="rounded-xl bg-slate-950 px-3 py-2 text-sm font-semibold text-white" @click="lock">
-          Lock
         </button>
       </div>
     </div>
@@ -231,6 +234,14 @@ async function exportBackup(): Promise<void> {
         </p>
       </section>
 
+      <section v-if="storageProtection" class="mt-5 border-t border-slate-200 pt-5">
+        <h4 class="text-sm font-semibold text-slate-800">Storage</h4>
+        <p class="mt-1 text-sm font-medium" :class="storageProtection.atRisk ? 'text-amber-800' : 'text-slate-700'">
+          {{ storageProtection.label }}
+        </p>
+        <p class="mt-0.5 text-xs leading-5 text-slate-500">{{ storageProtection.detail }}</p>
+      </section>
+
       <section class="mt-5 border-t border-slate-200 pt-5">
         <h4 class="text-sm font-semibold text-slate-800">Recovery key</h4>
         <p v-if="recoveryKeyCheckedOn" class="mt-1 text-xs leading-5 text-slate-500">
@@ -260,15 +271,32 @@ async function exportBackup(): Promise<void> {
       </section>
     </div>
 
-    <p
-      class="mt-4 rounded-xl px-3 py-2 text-sm"
-      :class="backupAtRisk ? 'border border-amber-200 bg-amber-50 text-amber-900' : 'text-slate-500'"
+    <!-- Inline card, not a modal: noticeable when the backup is behind, but never blocks the vault. -->
+    <div
+      v-if="backupAtRisk"
+      role="status"
+      class="mt-4 flex items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
     >
-      {{ backupAge.label }}<template v-if="unbackedChanges > 0"> · <strong>{{ describeUnbackedChanges(unbackedChanges) }}</strong></template>
-      <template v-if="backupAtRisk">
-        — this vault lives only on this device, and removing the app from your Home Screen deletes it. Export a backup
-        and keep it somewhere safe.</template>
-    </p>
+      <div class="min-w-0 flex-1">
+        <p class="font-semibold">
+          {{ unbackedChanges > 0 ? describeUnbackedChanges(unbackedChanges) : backupAge.label }}
+        </p>
+        <p class="mt-0.5 text-xs leading-5 text-amber-900">
+          <template v-if="unbackedChanges > 0">{{ backupAge.label }}. </template>This vault lives only on this
+          device. Removing the app from your Home Screen or clearing Safari website data deletes it.<template
+            v-if="storageProtection?.atRisk"
+          > The browser may also clear it when the device is low on space.</template>
+        </p>
+      </div>
+      <button
+        type="button"
+        class="shrink-0 rounded-xl bg-slate-950 px-3 py-2 text-xs font-semibold text-white"
+        @click="exportBackup"
+      >
+        Export now
+      </button>
+    </div>
+    <p v-else class="mt-4 px-3 py-2 text-sm text-slate-500">{{ backupAge.label }}</p>
 
     <div class="mt-5 flex gap-2">
       <input

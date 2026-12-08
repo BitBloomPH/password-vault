@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { requestPersistentStorage } from './persistence'
+import { describeStorageProtection, requestPersistentStorage } from './persistence'
 
 describe('requestPersistentStorage', () => {
   it('reports unsupported when the Storage API is missing', async () => {
@@ -31,5 +31,27 @@ describe('requestPersistentStorage', () => {
       persist: async () => true,
     })
     expect(result).toBe('not-persisted')
+  })
+})
+
+describe('describeStorageProtection', () => {
+  it('says the vault is kept when the browser agreed', () => {
+    expect(describeStorageProtection('persisted')).toEqual({
+      label: 'Kept by this browser',
+      detail: "Won't be cleared to free up space. Removing the app or clearing website data still deletes it.",
+      atRisk: false,
+    })
+  })
+
+  it('warns when the browser declined', () => {
+    const result = describeStorageProtection('not-persisted')
+    expect(result.atRisk).toBe(true)
+    expect(result.label).toBe('May be cleared when the device is low on space')
+  })
+
+  it('warns when the browser has no way to ask', () => {
+    const result = describeStorageProtection('unsupported')
+    expect(result.atRisk).toBe(true)
+    expect(result.label).toBe('May be cleared when the device is low on space')
   })
 })

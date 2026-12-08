@@ -4,7 +4,7 @@ import type { VaultBackupFile, VaultEntry, VaultEntryInput } from '@/types/vault
 import { vaultService } from '@/services/vault/VaultService'
 import { backupService, parseBackup } from '@/services/backup/BackupService'
 import type { DeliveryResult } from '@/services/backup/deliverBackupFile'
-import { requestPersistentStorage } from '@/services/storage/persistence'
+import { requestPersistentStorage, type PersistenceResult } from '@/services/storage/persistence'
 import { DEFAULT_AUTO_LOCK_MINUTES, type AutoLockMinutes } from '@/utils/autoLock'
 
 export const useVaultStore = defineStore('vault', () => {
@@ -17,6 +17,7 @@ export const useVaultStore = defineStore('vault', () => {
   const autoLockMinutes = ref<AutoLockMinutes>(DEFAULT_AUTO_LOCK_MINUTES)
   const recoveryKeyVerifiedAt = ref<string | undefined>(undefined)
   const recoveryCheckDue = ref(false)
+  const storagePersistence = ref<PersistenceResult | undefined>(undefined)
 
   const entryCount = computed(() => entries.value.length)
 
@@ -30,7 +31,8 @@ export const useVaultStore = defineStore('vault', () => {
 
   /** Best effort: ask the browser not to evict vault storage. Never blocks or throws. */
   function keepStorage(): void {
-    void requestPersistentStorage()
+    // Keep the answer so Settings can show it; undefined until the browser replies.
+    void requestPersistentStorage().then((result) => (storagePersistence.value = result))
   }
 
   /** A fresh recovery key to show and confirm before anything is stored. */
@@ -200,6 +202,7 @@ export const useVaultStore = defineStore('vault', () => {
     autoLockMinutes,
     recoveryKeyVerifiedAt,
     recoveryCheckDue,
+    storagePersistence,
     entryCount,
     bootstrap,
     newRecoveryKey,

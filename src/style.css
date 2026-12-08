@@ -26,10 +26,15 @@ body {
     #f8fafc;
 }
 
-/* In the base layer so Tailwind text-* utilities on buttons still apply. */
+/* In the base layer so Tailwind utilities on buttons (text-*, cursor-*) still apply. */
 @layer base {
   button {
     font: inherit;
+  }
+
+  /* Tailwind v4 no longer gives buttons a pointer cursor; disabled buttons keep the default. */
+  button:not(:disabled) {
+    cursor: pointer;
   }
 }
 

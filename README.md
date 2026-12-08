@@ -29,14 +29,15 @@ A password vault that runs as an installed web app (PWA) on iPhone, built with V
 
 ### iOS storage: read this first
 
-- **Safari and the installed app have separate storage.** A vault created in a Safari tab does not appear in the Home Screen app, and the reverse. Create the vault inside the installed app. When the site is opened in a Safari tab on iPhone/iPad, a banner says so. A web page can't open the installed app or tell whether it's installed, so the banner points you to the icon.
-- **Deleting the Home Screen icon deletes the vault.** iOS gives the app no warning, so it can't stop this. So can clearing Safari website data, or iOS reclaiming storage on a full phone. The app asks iOS to keep its storage, but iOS does not promise to.
-- **Backups are the only copy outside the phone.** The vault page warns when no backup has been exported, the last one is 14 or more days old, or entries were added or edited since the last backup ("3 changes not in your backup"). Deleted entries aren't counted.
+- **Safari and the installed app have separate storage.** A vault created in a Safari tab does not appear in the Home Screen app, and the reverse. Create the vault inside the installed app. When the site is opened in a browser tab on iPhone/iPad (Safari, or Chrome/Firefox, which use the same engine), a banner says so. A web page can't open the installed app or tell whether it's installed, so the banner points you to the icon. In a **Private** tab the vault is deleted when the tab closes; the banner covers this too, since Safari doesn't let a page tell private and normal tabs apart.
+- **Deleting the Home Screen icon deletes the vault.** iOS gives the app no warning, so it can't stop this. So can clearing Safari website data, or iOS reclaiming storage on a full phone. The app asks iOS to keep its storage, but iOS does not promise to. **Settings → Storage** shows the answer; when iOS says no, the backup warning also mentions low-space clearing. Even "kept" storage is still deleted by removing the app or clearing website data.
+- **Backups are the only copy outside the phone.** The vault page warns when no backup has been exported, the last one is 14 or more days old, or entries were added or edited since the last backup ("3 changes not in your backup"), with an **Export now** button. Deleted entries aren't counted.
+- **Each browser and device has its own vault.** Nothing syncs. To use the vault on another browser, computer or phone, export a backup and restore it there; changes made in one place don't reach the other.
 - **Setup asks about a backup first.** The first screen asks "Have you used this vault before?" and offers restore before creating a new, empty vault.
 
 ## Backups
 
-- **Export** creates a dated file such as `local-vault-2026-12-06.pvault`. On iPhone it opens the share sheet (choose **Save to Files**); elsewhere it downloads. The file holds only encrypted data and wrapped keys.
+- **Export** creates a dated file such as `local-vault-2026-12-06.pvault`. On iPhone it opens the share sheet (choose **Save to Files**); elsewhere it downloads. The file holds only encrypted data and wrapped keys. **Keep it off the phone**: in the share sheet choose **Save to Files → iCloud Drive** (or Google Drive, OneDrive or Dropbox if their app is installed), or move it to a computer: a copy saved only in **On My iPhone** is erased with the phone, and iPhone backups or moving to a new phone may not bring the vault itself across. On a new phone, install the app and choose **Yes, restore my backup** on the first screen.
 - **Restore** is on the setup and unlock screens. It **replaces the whole vault** on this device. Before anything changes, the app:
   - checks the file's structure,
   - asks for the backup's master password or recovery key and proves it opens the backup,
@@ -167,6 +168,7 @@ Deploy `dist/` to any HTTPS static host.
 - **Serve from the domain root.** The manifest `scope`/`start_url` and the service worker fallback are `/`. Hosting under a subpath (e.g. `example.com/vault/`) breaks the installed app.
 - **Security headers** are in `public/_headers`: CSP, HSTS, COOP, CORP, `nosniff`, `frame-ancestors 'none'`, and no caching of `sw.js`. This file format is understood by **Cloudflare Pages and Netlify only**. On other hosts, configure the same headers yourself or the app ships without them. The CSP allows `'unsafe-inline'` styles, which the Vue and Tailwind runtime needs.
 - **Deep links** (`/vault`, `/unlock`) rely on `public/_redirects`, also Cloudflare/Netlify only. GitHub Pages ignores it, so reloading a deep link there gives a 404.
+- **One address per vault.** Browsers keep a separate vault for each address, so a vault never follows the site to a new domain or a preview link (move it with a backup). Set the optional public build variable `VITE_HOME_ORIGIN` (e.g. `https://vault.example.com`) on the host for both production and preview builds. At any other address the app then shows a banner linking to the real one. Unset, no banner.
 
 ## Folder map
 

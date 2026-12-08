@@ -20,3 +20,25 @@ export async function requestPersistentStorage(
     return 'not-persisted'
   }
 }
+
+export interface StorageProtection {
+  label: string
+  detail: string
+  atRisk: boolean
+}
+
+/** Settings text for the browser's answer. Unsupported counts as at risk: nothing was promised. */
+export function describeStorageProtection(result: PersistenceResult): StorageProtection {
+  if (result === 'persisted') {
+    return {
+      label: 'Kept by this browser',
+      detail: "Won't be cleared to free up space. Removing the app or clearing website data still deletes it.",
+      atRisk: false,
+    }
+  }
+  return {
+    label: 'May be cleared when the device is low on space',
+    detail: 'The browser made no promise to keep this vault. Keep your backup up to date.',
+    atRisk: true,
+  }
+}
