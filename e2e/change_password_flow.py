@@ -44,7 +44,7 @@ def create_vault(page):
     page.get_by_placeholder('e.g. GitHub').fill(ENTRY_TITLE)
     # Name and Password are required; the entry's password is the only empty required field left.
     page.locator('form input[required]:not([placeholder])').fill('dummy-entry-secret')
-    page.get_by_role('button', name='Add password').click()
+    page.get_by_role('button', name='Add entry').click()
     expect(page.get_by_role('heading', name=ENTRY_TITLE)).to_be_visible()
 
 

@@ -13,6 +13,7 @@ import { masterPasswordProblem } from '@/utils/masterPassword'
 import { AUTO_LOCK_CHOICES, parseAutoLockMinutes, type AutoLockMinutes } from '@/utils/autoLock'
 import { isRecoveryCheckDue, recoveryCheckSnoozeUntil } from '@/utils/recoveryCheck'
 import { CURRENT_METADATA_VERSION, migrateVaultMetadata } from './migrations'
+import { readEntry, toEntryFields } from './entryTypes'
 
 const MASTER_WRAP_AAD = 'local-password-vault:master-wrap:v1'
 const RECOVERY_WRAP_AAD = 'local-password-vault:recovery-wrap:v1'
@@ -216,9 +217,10 @@ export class VaultService {
     const dek = this.requireDek()
     const storedEntries = await this.storage.listEntries()
 
+    // readEntry gives older payloads (no `type`) the login type.
     const entries = await Promise.all(
-      storedEntries.map((entry) =>
-        cryptoService.decryptJson<VaultEntry>(dek, entry.payload, entryAad(entry.id)),
+      storedEntries.map(async (entry) =>
+        readEntry(await cryptoService.decryptJson<Record<string, unknown>>(dek, entry.payload, entryAad(entry.id))),
       ),
     )
 
@@ -233,12 +235,17 @@ export class VaultService {
     let createdAt = now
     if (id) {
       const existing = (await this.listEntries()).find((entry) => entry.id === id)
+      // Saving would drop the fields this version doesn't know about.
+      if (existing?.unsupported) {
+        throw new Error('This entry was saved by a newer version of the app. Update the app to edit it.')
+      }
       if (existing) createdAt = existing.createdAt
     }
 
     const entry: VaultEntry = {
       id: entryId,
-      ...input,
+      // Only this type's fields are encrypted; stray fields are dropped.
+      ...toEntryFields(input),
       createdAt,
       updatedAt: now,
     }

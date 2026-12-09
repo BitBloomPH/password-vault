@@ -8,7 +8,7 @@ import type { VaultBackupFile } from '@/types/vault'
 
 const BACKUP_PASSWORD = 'correct-horse-battery-staple-1'
 const DEVICE_PASSWORD = 'device-vault-password-2'
-const ENTRY = { title: 'Example', username: 'user', password: 's3cr3t-value', url: '', notes: '' }
+const ENTRY = { type: 'login' as const, title: 'Example', username: 'user', password: 's3cr3t-value', url: '', notes: '' }
 const WRONG_SECRET = 'That master password or recovery key does not open this backup. Nothing was changed.'
 const DAMAGED = 'This backup is damaged and cannot be restored. Nothing was changed.'
 
@@ -45,7 +45,7 @@ describe('VaultService.restoreBackup', () => {
     expect(vault.isUnlocked()).toBe(true)
     const entries = await vault.listEntries()
     expect(entries).toHaveLength(1)
-    expect(entries[0].password).toBe(ENTRY.password)
+    expect(entries[0]).toMatchObject({ password: ENTRY.password })
   })
 
   it('restores a backup held in Vue reactive state', async () => {
@@ -201,7 +201,7 @@ describe('backup file round trip', () => {
     expect(stored?.recoveryKeyVerifiedAt).toBe(stored?.createdAt)
     target.lock()
     await target.unlockWithMasterPassword(BACKUP_PASSWORD)
-    expect((await target.listEntries())[0].password).toBe(ENTRY.password)
+    expect((await target.listEntries())[0]).toMatchObject({ password: ENTRY.password })
     target.lock()
     await target.unlockWithRecoveryKey(key)
   })

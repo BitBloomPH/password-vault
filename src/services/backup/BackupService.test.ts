@@ -7,7 +7,7 @@ import type { DeliveryPlatform } from './deliverBackupFile'
 import { CURRENT_METADATA_VERSION } from '@/services/vault/migrations'
 
 const MASTER_PASSWORD = 'correct-horse-battery-staple-1'
-const ENTRY = { title: 'Example', username: 'user', password: 's3cr3t-value', url: '', notes: '' }
+const ENTRY = { type: 'login' as const, title: 'Example', username: 'user', password: 's3cr3t-value', url: '', notes: '' }
 const UNSUPPORTED = 'This file is not a supported Local Vault backup.'
 const NEWER = 'This backup was created by a newer version of the app.'
 

@@ -104,7 +104,7 @@ with sync_playwright() as p:
         page.get_by_role('button', name='Generate').click()
         state['saved'] = password.input_value()
         assert len(state['saved']) == 16, state['saved']
-        page.get_by_role('button', name='Add password').click()
+        page.get_by_role('button', name='Add entry').click()
         expect(page.get_by_role('heading', name='Dummy site')).to_be_visible()
         page.get_by_role('button', name='Show', exact=True).click()  # reveal on the card
         expect(page.locator('article code')).to_have_text(state['saved'])

@@ -6,8 +6,12 @@ resume the work.
 
 ## Status: resume here (updated 2026-12-08)
 
-**Next update: entry types (noted 2026-12-09, not started).** Not every
-saved item is a website login. The entry form needs types:
+**Entry types: done 2026-12-09, not committed yet.** Design:
+`docs/superpowers/specs/2026-12-09-entry-types-design.md`. Plan:
+`docs/superpowers/plans/2026-12-09-entry-types.md`. Open: run `npm run test:e2e`.
+The original note is kept below for reference.
+
+Not every saved item is a website login. The entry form needs types:
 
 | Type | Likely fields (to confirm) |
 | --- | --- |

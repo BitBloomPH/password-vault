@@ -1,12 +1,25 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { VaultService } from './VaultService'
 import { InMemoryStorageAdapter } from '@/test/fakeStorageAdapter'
 import { CURRENT_METADATA_VERSION } from './migrations'
-import type { VaultMetadata } from '@/types/vault'
+import { cryptoService } from '@/services/crypto/CryptoService'
+import type { CardInput, PersonalInput, VaultMetadata, WifiInput } from '@/types/vault'
 
 const MASTER_PASSWORD = 'correct-horse-battery-staple-1'
 const OTHER_PASSWORD = 'wrong-horse-battery-staple-2'
-const ENTRY = { title: 'Example', username: 'user', password: 's3cr3t-value', url: '', notes: '' }
+const ENTRY = { type: 'login' as const, title: 'Example', username: 'user', password: 's3cr3t-value', url: '', notes: '' }
+const WIFI: WifiInput = { type: 'wifi', title: 'Home', password: 'wifi-pass', security: 'WPA3', notes: '' }
+const CARD: CardInput = {
+  type: 'card',
+  title: 'Visa',
+  cardholder: 'A Person',
+  number: '4111111111111234',
+  expiry: '01/30',
+  cvv: '123',
+  pin: '9876',
+  notes: '',
+}
+const PERSONAL: PersonalInput = { type: 'personal', title: 'Locker', password: 'locker-pass', notes: 'gym' }
 
 describe('VaultService', () => {
   let storage: InMemoryStorageAdapter
@@ -23,7 +36,7 @@ describe('VaultService', () => {
 
     const entries = await vault.listEntries()
     expect(entries).toHaveLength(1)
-    expect(entries[0].password).toBe(ENTRY.password)
+    expect(entries[0]).toMatchObject({ password: ENTRY.password })
   })
 
   it('rejects an incorrect master password', async () => {
@@ -100,7 +113,7 @@ describe('VaultService', () => {
     vault.lock()
     await vault.unlockWithMasterPassword(OTHER_PASSWORD)
     const entries = await vault.listEntries()
-    expect(entries[0].password).toBe(ENTRY.password)
+    expect(entries[0]).toMatchObject({ password: ENTRY.password })
 
     await expect(vault.unlockWithMasterPassword(MASTER_PASSWORD)).rejects.toThrow('Incorrect master password.')
   })
@@ -122,7 +135,7 @@ describe('VaultService', () => {
 
     vault.lock()
     await vault.unlockWithRecoveryKey(recoveryKey)
-    expect((await vault.listEntries())[0].password).toBe(ENTRY.password)
+    expect((await vault.listEntries())[0]).toMatchObject({ password: ENTRY.password })
   })
 
   it('stays unlocked after a master password change', async () => {
@@ -140,6 +153,64 @@ describe('VaultService', () => {
 
     const [stored] = await storage.listEntries()
     expect(JSON.stringify(stored)).not.toContain(ENTRY.password)
+  })
+
+  describe('entry types', () => {
+    beforeEach(async () => {
+      await vault.setup(MASTER_PASSWORD)
+    })
+
+    it('round-trips each entry type', async () => {
+      await vault.saveEntry(WIFI)
+      await vault.saveEntry(CARD)
+      await vault.saveEntry(PERSONAL)
+
+      const entries = await vault.listEntries()
+      expect(entries.find((e) => e.type === 'wifi')).toMatchObject(WIFI)
+      expect(entries.find((e) => e.type === 'card')).toMatchObject(CARD)
+      expect(entries.find((e) => e.type === 'personal')).toMatchObject(PERSONAL)
+    })
+
+    it('drops fields that do not belong to the type', async () => {
+      await vault.saveEntry({ ...WIFI, cvv: '1' } as never)
+
+      const [entry] = await vault.listEntries()
+      expect(entry).not.toHaveProperty('cvv')
+    })
+
+    it('reads an entry saved before types existed as a login', async () => {
+      const saved = await vault.saveEntry(ENTRY)
+      // Pretend the stored payload is from an older app version, with no `type`.
+      const { type: _type, ...legacy } = saved
+      const spy = vi.spyOn(cryptoService, 'decryptJson').mockResolvedValueOnce(legacy)
+
+      const [entry] = await vault.listEntries()
+      spy.mockRestore()
+      expect(entry.type).toBe('login')
+      expect(entry).toMatchObject({ username: ENTRY.username, password: ENTRY.password })
+    })
+
+    it('refuses to save over an entry of a type from a newer app version', async () => {
+      const saved = await vault.saveEntry(ENTRY)
+      const before = JSON.stringify(await storage.listEntries())
+      // Pretend the stored payload has a type this version doesn't know.
+      const spy = vi
+        .spyOn(cryptoService, 'decryptJson')
+        .mockResolvedValueOnce({ ...saved, type: 'passport', passportNumber: 'X1' })
+
+      await expect(vault.saveEntry({ ...ENTRY, title: 'Edited' }, saved.id)).rejects.toThrow(
+        'This entry was saved by a newer version of the app.',
+      )
+      spy.mockRestore()
+      expect(JSON.stringify(await storage.listEntries())).toBe(before)
+    })
+
+    it('never persists card secrets in plaintext', async () => {
+      await vault.saveEntry(CARD)
+
+      const stored = JSON.stringify(await storage.listEntries())
+      for (const secret of [CARD.number, CARD.cvv, CARD.pin]) expect(stored).not.toContain(secret)
+    })
   })
 
   it('clears decrypted state on lock', async () => {
@@ -223,7 +294,7 @@ describe('VaultService', () => {
 
       await expect(vault.unlockWithRecoveryKey(oldKey)).rejects.toThrow('Invalid recovery key.')
       await vault.unlockWithRecoveryKey(newKey)
-      expect((await vault.listEntries())[0].password).toBe(ENTRY.password)
+      expect((await vault.listEntries())[0]).toMatchObject({ password: ENTRY.password })
     })
 
     it('keeps the master password working and counts as a key check', async () => {

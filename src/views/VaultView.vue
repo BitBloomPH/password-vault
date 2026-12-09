@@ -9,6 +9,7 @@ import NewRecoveryKeyFlow from '@/components/vault/NewRecoveryKeyFlow.vue'
 import StatusAlert from '@/components/ui/StatusAlert.vue'
 import type { VaultEntry, VaultEntryInput } from '@/types/vault'
 import { useVaultStore } from '@/stores/vault'
+import { searchableText } from '@/services/vault/entryTypes'
 import { countChangesSinceBackup, describeBackupAge, describeUnbackedChanges } from '@/utils/backupAge'
 import { AUTO_LOCK_CHOICES, type AutoLockMinutes } from '@/utils/autoLock'
 import { describeStorageProtection } from '@/services/storage/persistence'
@@ -40,8 +41,9 @@ const storageProtection = computed(() =>
 const filteredEntries = computed(() => {
   const term = search.value.trim().toLowerCase()
   if (!term) return vault.entries
+  // searchableText leaves out notes and secrets (passwords, card number, CVV, PIN).
   return vault.entries.filter((entry) =>
-    [entry.title, entry.username, entry.url].some((value) => value.toLowerCase().includes(term)),
+    searchableText(entry).some((value) => value.toLowerCase().includes(term)),
   )
 })
 
@@ -75,7 +77,7 @@ async function save(input: VaultEntryInput, id?: string): Promise<void> {
     editorOpen.value = false
     editingEntry.value = null
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : 'Unable to save password.'
+    error.value = cause instanceof Error ? cause.message : 'Unable to save entry.'
   }
 }
 
@@ -310,7 +312,7 @@ async function exportBackup(): Promise<void> {
     </div>
 
     <div v-if="editorOpen" class="mt-4 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-      <h3 class="mb-4 text-lg font-bold text-slate-950">{{ editingEntry ? 'Edit password' : 'Add password' }}</h3>
+      <h3 class="mb-4 text-lg font-bold text-slate-950">{{ editingEntry ? 'Edit entry' : 'Add entry' }}</h3>
       <VaultEntryForm
         :entry="editingEntry"
         @save="save"
@@ -330,7 +332,7 @@ async function exportBackup(): Promise<void> {
 
     <div v-else class="mt-5 rounded-3xl border border-dashed border-slate-300 bg-white/70 p-8 text-center">
       <p class="font-semibold text-slate-800">{{ search ? 'No matching entries' : 'Your vault is empty' }}</p>
-      <p class="mt-1 text-sm text-slate-500">{{ search ? 'Try another search.' : 'Add your first password. It will be encrypted before being stored in IndexedDB.' }}</p>
+      <p class="mt-1 text-sm text-slate-500">{{ search ? 'Try another search.' : 'Add your first entry. It will be encrypted before being stored in IndexedDB.' }}</p>
     </div>
   </section>
 </template>

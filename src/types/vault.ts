@@ -22,23 +22,54 @@ export interface VaultMetadata {
   updatedAt: string
 }
 
-export interface VaultEntry {
-  id: string
+export type EntryType = 'login' | 'wifi' | 'card' | 'personal'
+export type WifiSecurity = 'WPA2' | 'WPA3' | 'WEP' | 'None'
+
+// Each entry type has its own fields. `title` is shared: it is the name shown
+// on the card ("Network name" for Wi-Fi, "Label" for a card).
+export interface LoginInput {
+  type: 'login'
   title: string
   username: string
   password: string
   url: string
   notes: string
-  createdAt: string
-  updatedAt: string
 }
 
-export interface VaultEntryInput {
+export interface WifiInput {
+  type: 'wifi'
   title: string
-  username: string
   password: string
-  url: string
+  security: WifiSecurity
   notes: string
+}
+
+export interface CardInput {
+  type: 'card'
+  title: string
+  cardholder: string
+  number: string
+  expiry: string
+  cvv: string
+  pin: string
+  notes: string
+}
+
+export interface PersonalInput {
+  type: 'personal'
+  title: string
+  password: string
+  notes: string
+}
+
+export type VaultEntryInput = LoginInput | WifiInput | CardInput | PersonalInput
+
+export type VaultEntry = VaultEntryInput & {
+  id: string
+  createdAt: string
+  updatedAt: string
+  /** Set when the stored type is unknown (saved by a newer app); such entries can't be edited. Never stored. */
+  unsupported?: true
 }
 
 export interface StoredVaultEntry {

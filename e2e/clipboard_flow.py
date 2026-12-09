@@ -51,7 +51,7 @@ def open_vault_with_entry(page):
     page.get_by_role('button', name='+ Add').click()
     page.get_by_placeholder('e.g. GitHub').fill('Dummy entry')
     page.locator('form input[required]:not([placeholder])').fill(SECRET)
-    page.get_by_role('button', name='Add password').click()
+    page.get_by_role('button', name='Add entry').click()
     expect(page.get_by_role('heading', name='Dummy entry')).to_be_visible()
 
 

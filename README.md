@@ -11,9 +11,9 @@ A password vault that runs as an installed web app (PWA) on iPhone, built with V
 ## What it does
 
 - **Unlock** with a master password (at least 12 characters; no other rules, because length matters more than symbols).
-- **Store passwords** with a name, username, URL and notes. Passwords are masked until you tap Show.
+- **Store four kinds of entry**: website logins (name, username, password, URL, notes), Wi-Fi (network name, password, security, notes), credit cards (label, name on card, number, expiry, CVV, PIN, notes) and personal passwords (name, password, notes). Passwords, card numbers, CVVs and PINs are masked until you tap Show. Entries saved before types existed open as website logins.
 - **Generate passwords**: 12–64 characters (default 20), symbols on or off, no look-alike characters (0 O 1 l I). A short strength hint rates passwords you type yourself.
-- **Copy** a password or username. The app tries to clear the clipboard about 30 seconds later (see [Clipboard](#clipboard)).
+- **Copy** a password, username or card detail. The app tries to clear the clipboard about 30 seconds later (see [Clipboard](#clipboard)).
 - **Auto-lock** after 1, 5 or 15 minutes without taps or typing (default 5). Time in another app counts.
 - **Recovery key**: a second key, shown once at setup, that can unlock the vault and set a new master password.
 - **Emergency kit**: a one-page sheet with the recovery key, a QR code and instructions, to print or save as an image.
