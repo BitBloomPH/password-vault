@@ -1,5 +1,5 @@
 import type { StorageAdapter } from '@/services/storage/StorageAdapter'
-import type { StoredVaultEntry, VaultBackupFile, VaultMetadata } from '@/types/vault'
+import type { StoredVaultEntry, VaultMetadata } from '@/types/vault'
 
 /**
  * In-memory StorageAdapter for tests, so vault/crypto behavior can be verified
@@ -41,10 +41,9 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     this.entries.clear()
   }
 
-  async replaceFromBackup(backup: VaultBackupFile): Promise<void> {
-    const copy = structuredClone(backup)
-    this.metadata = copy.metadata
-    this.entries = new Map(copy.entries.map((entry) => [entry.id, entry]))
+  async replaceVault(metadata: VaultMetadata, entries: StoredVaultEntry[]): Promise<void> {
+    this.metadata = structuredClone(metadata)
+    this.entries = new Map(structuredClone(entries).map((entry) => [entry.id, entry]))
   }
 
   async getLastBackupAt(): Promise<string | undefined> {

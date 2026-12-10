@@ -1,3 +1,5 @@
+import { masterPasswordProblem } from '@/utils/masterPassword'
+
 export const MIN_PASSWORD_LENGTH = 12
 export const MAX_PASSWORD_LENGTH = 64
 export const DEFAULT_PASSWORD_LENGTH = 20
@@ -51,4 +53,22 @@ export function generatePassword(
     ;[chars[i], chars[j]] = [chars[j], chars[i]]
   }
   return chars.join('')
+}
+
+/** `count` words picked at random from `words`, joined with hyphens. Exported for tests. */
+export function pickPassphrase(words: readonly string[], count: number, random: RandomSource = cryptoRandom): string {
+  return Array.from({ length: count }, () => words[randomIndex(words.length, random)]).join('-')
+}
+
+/**
+ * A master password suggestion: 4 random words from the EFF list (about 52 bits), e.g.
+ * "tidal-mango-orbit-fence". The list loads on first use, so it stays out of the main bundle.
+ */
+export async function generatePassphrase(): Promise<string> {
+  const { EFF_WORDS } = await import('./effWordlist')
+  // Very rarely all 4 words are on the common-word list; draw again so a suggestion always passes.
+  for (;;) {
+    const passphrase = pickPassphrase(EFF_WORDS, 4)
+    if (!masterPasswordProblem(passphrase)) return passphrase
+  }
 }

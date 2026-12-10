@@ -330,6 +330,20 @@ directly attack data loss.
       backup restored and stored upgraded, old backups keeping their original
       password and recovery key, and more `parseBackup` structure checks.
       Mutation-checked.)*
+- [x] **Backup hardening for cloud storage.** *(Done 2026-12-10: PBKDF2 raised
+      to 1,000,000 iterations, older vaults re-wrapped on the next master-password
+      unlock; backup format v2 with an encrypted manifest (export time + each
+      entry's id and IV) that refuses removed, added or rolled-back entries;
+      readable entry dates dropped from backups; entries padded to 256-byte
+      blocks; restore screen shows export time and notes backups without a
+      manifest. Tests cover every entry type staying out of plaintext and
+      tampered key copies. Open: time unlock on the iPhone at 1M iterations.)*
+- [x] **Master password rules.** *(Decided 2026-12-10: A + B. A: keep 12
+      characters, refuse common words (incl. letter swaps and added years),
+      repeats, keyboard/alphabet runs and no-letter passwords; existing
+      passwords still unlock. B: "Suggest a passphrase" (4 EFF words) on setup.
+      Done: rules, generator, and the button on setup, change master password
+      and recovery reset. Entry passwords are not checked, only hinted.)*
 
 ---
 

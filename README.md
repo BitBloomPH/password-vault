@@ -10,7 +10,7 @@ A password vault that runs as an installed web app (PWA) on iPhone, built with V
 
 ## What it does
 
-- **Unlock** with a master password (at least 12 characters; no other rules, because length matters more than symbols).
+- **Unlock** with a master password: at least 12 characters, with no symbol or capital-letter rules, because length matters more. Common passwords and easy patterns are refused (`Summer2026!`, `P@ssw0rd1234`, keyboard rows, repeats, dates and phone numbers). Setup offers **Suggest a passphrase**: 4 random words such as `tidal-mango-orbit-fence`, easier to remember than random characters and much stronger than a password people pick themselves. The rules apply only to new master passwords; an existing one still unlocks.
 - **Store four kinds of entry**: website logins (name, username, password, URL, notes), Wi-Fi (network name, password, security, notes), credit cards (label, name on card, number, expiry, CVV, PIN, notes) and personal passwords (name, password, notes). Passwords, card numbers, CVVs and PINs are masked until you tap Show. Entries saved before types existed open as website logins.
 - **Generate passwords**: 12–64 characters (default 20), symbols on or off, no look-alike characters (0 O 1 l I). A short strength hint rates passwords you type yourself.
 - **Copy** a password, username or card detail. The app tries to clear the clipboard about 30 seconds later (see [Clipboard](#clipboard)).
@@ -41,9 +41,10 @@ A password vault that runs as an installed web app (PWA) on iPhone, built with V
 - **Restore** is on the setup and unlock screens. It **replaces the whole vault** on this device. Before anything changes, the app:
   - checks the file's structure,
   - asks for the backup's master password or recovery key and proves it opens the backup,
+  - checks the backup's encrypted manifest, which records the export time and the exact version of every entry, so a file with entries removed, added or swapped for older copies is refused,
   - decrypts every entry to make sure none is damaged.
 
-  If any step fails, nothing on the device changes. The restore screen shows the backup's date and entry count, warns how many entries will be replaced, and offers to export the current vault first.
+  If any step fails, nothing on the device changes. The restore screen shows the backup's date, time and entry count, warns how many entries will be replaced, and offers to export the current vault first. A backup exported while the vault was locked (the "export the current vault first" button on the unlock screen) or by an older app version has no manifest; it still restores, with a note that the app can't check it for removed entries.
 - **Old backups keep the keys they were made with.** A backup opens with the master password that was current when it was exported, or the recovery key that was current then. After changing your master password or making a new recovery key, export a new backup.
 - **Backups from a newer app version are refused.** Update the app, then restore. Older backups are upgraded automatically.
 
@@ -101,17 +102,20 @@ No password, vault key or decrypted entry is sent to the host.
 ### Encryption model
 
 ```text
-Master password ── PBKDF2-HMAC-SHA-256 (600,000 iterations, random salt) ──> master key
-                                                                               └── AES-GCM unwraps the DEK
-Recovery key (256-bit random) ──────────────────────────────────────────────> recovery key
-                                                                               └── AES-GCM unwraps the same DEK
+Master password ── PBKDF2-HMAC-SHA-256 (1,000,000 iterations, random salt) ──> master key
+                                                                                 └── AES-GCM unwraps the DEK
+Recovery key (256-bit random) ────────────────────────────────────────────────> recovery key
+                                                                                 └── AES-GCM unwraps the same DEK
 DEK (random 256-bit data-encryption key)
    └── AES-256-GCM encrypts each entry
 ```
 
 - Changing the master password or making a new recovery key re-wraps the DEK. Entries are not re-encrypted.
+- Vaults made with fewer PBKDF2 iterations (600,000 before v2 backups) are re-wrapped at 1,000,000 the next time they are unlocked with the master password. Backups exported earlier keep the old count.
+- Each entry is padded to a multiple of 256 bytes before encryption, so its size doesn't reveal how long its contents are. Entries saved before this change are padded the next time they are edited.
+- A backup file (format v2) holds the wrapped keys, each entry as id plus ciphertext (the dates are inside the ciphertext), and a manifest encrypted with the DEK listing the export time and each entry's id and IV.
 - The master password and recovery key are never stored. The DEK lives only in memory while unlocked and cannot be exported.
-- Vault metadata and backup files carry a format version. `src/services/vault/migrations.ts` upgrades older formats when they are read (metadata is at v2, which added the recovery key check date) and refuses newer ones.
+- Vault metadata and backup files carry a format version. `src/services/vault/migrations.ts` upgrades older formats when they are read (metadata is at v2, which added the recovery key check date; backups are at v2, which added the manifest) and refuses newer ones.
 
 ### Why PBKDF2
 
@@ -237,3 +241,5 @@ vulnerability reporting) that must be enabled outside of this repo's files.
 ## License
 
 Apache License 2.0 — see [LICENSE](LICENSE).
+
+The passphrase word list (`src/services/crypto/effWordlist.ts`) is the [EFF large wordlist](https://www.eff.org/dice) by the Electronic Frontier Foundation, licensed [CC BY 3.0 US](https://creativecommons.org/licenses/by/3.0/us/).

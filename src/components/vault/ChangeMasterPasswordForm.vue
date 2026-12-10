@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import StatusAlert from '@/components/ui/StatusAlert.vue'
+import PassphraseSuggestion from '@/components/vault/PassphraseSuggestion.vue'
 import { useVaultStore } from '@/stores/vault'
 import { masterPasswordProblem } from '@/utils/masterPassword'
 
@@ -26,6 +27,14 @@ function validateConfirmPassword(): boolean {
   confirmPasswordError.value =
     newPassword.value !== confirmPassword.value ? 'The passwords do not match.' : ''
   return !confirmPasswordError.value
+}
+
+/** Puts a suggested passphrase in the new password field; the user types it again to confirm. */
+function useSuggestion(passphrase: string): void {
+  newPassword.value = passphrase
+  confirmPassword.value = ''
+  newPasswordError.value = ''
+  confirmPasswordError.value = ''
 }
 
 function clearFields(): void {
@@ -86,7 +95,10 @@ function cancel(): void {
         @input="newPasswordError && validateNewPassword()"
       />
       <p v-if="newPasswordError" class="mt-1 text-sm text-red-600">{{ newPasswordError }}</p>
-      <p v-else class="mt-1 text-xs leading-5 text-slate-500">At least 12 characters.</p>
+      <p v-else class="mt-1 text-xs leading-5 text-slate-500">
+        At least 12 characters. A few unrelated words is strong and easy to remember.
+      </p>
+      <PassphraseSuggestion class="mt-3" @suggest="useSuggestion" />
     </div>
 
     <div>

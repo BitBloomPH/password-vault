@@ -20,6 +20,15 @@ describe('CryptoService', () => {
     await expect(cryptoService.decryptJson(key, blob, 'aad')).resolves.toEqual({ secret: 'value' })
   })
 
+  it('pads JSON so similar-sized values give the same ciphertext length', async () => {
+    const key = await cryptoService.importAesKey(cryptoService.randomBytes(32))
+    const short = await cryptoService.encryptJson(key, { secret: 'a' }, 'aad')
+    const longer = await cryptoService.encryptJson(key, { secret: 'a much longer secret value, notes and all' }, 'aad')
+
+    expect(short.ciphertext.length).toBe(longer.ciphertext.length)
+    await expect(cryptoService.decryptJson(key, short, 'aad')).resolves.toEqual({ secret: 'a' })
+  })
+
   it('fails closed when ciphertext is corrupted', async () => {
     const key = await cryptoService.importAesKey(cryptoService.randomBytes(32))
     const blob = await cryptoService.encryptBytes(key, new TextEncoder().encode('payload'), 'aad')

@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { StoredVaultEntry, VaultBackupFile, VaultMetadata } from '@/types/vault'
+import type { StoredVaultEntry, VaultMetadata } from '@/types/vault'
 import type { StorageAdapter } from './StorageAdapter'
 
 /** Non-secret app settings only. Never store secrets or plaintext vault data here. */
@@ -59,12 +59,12 @@ class IndexedDbStorage implements StorageAdapter {
     await db.entries.clear()
   }
 
-  async replaceFromBackup(backup: VaultBackupFile): Promise<void> {
+  async replaceVault(metadata: VaultMetadata, entries: StoredVaultEntry[]): Promise<void> {
     await db.transaction('rw', db.metadata, db.entries, async () => {
       await db.metadata.clear()
       await db.entries.clear()
-      await db.metadata.put(backup.metadata)
-      await db.entries.bulkPut(backup.entries)
+      await db.metadata.put(metadata)
+      await db.entries.bulkPut(entries)
     })
   }
 

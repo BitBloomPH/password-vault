@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import StatusAlert from '@/components/ui/StatusAlert.vue'
 import RestoreBackupButton from '@/components/vault/RestoreBackupButton.vue'
 import EmergencyKitPanel from '@/components/vault/EmergencyKitPanel.vue'
+import PassphraseSuggestion from '@/components/vault/PassphraseSuggestion.vue'
 import { useVaultStore } from '@/stores/vault'
 import { masterPasswordProblem } from '@/utils/masterPassword'
 import { recoveryKeysMatch } from '@/utils/recoveryKey'
@@ -42,6 +43,14 @@ function validatePassword(): boolean {
 function validateConfirmPassword(): boolean {
   confirmPasswordError.value = password.value !== confirmPassword.value ? 'The passwords do not match.' : ''
   return !confirmPasswordError.value
+}
+
+/** Puts a suggested passphrase in the password field; the user types it again to confirm. */
+function useSuggestion(passphrase: string): void {
+  password.value = passphrase
+  confirmPassword.value = ''
+  passwordError.value = ''
+  confirmPasswordError.value = ''
 }
 
 function choosePassword(): void {
@@ -170,6 +179,7 @@ async function onRestored(): Promise<void> {
           <p v-else class="mt-1 text-xs leading-5 text-slate-500">
             At least 12 characters. A few unrelated words is strong and easy to remember.
           </p>
+          <PassphraseSuggestion class="mt-3" @suggest="useSuggestion" />
         </div>
         <div>
           <label class="mb-1 block text-sm font-medium text-slate-700">Confirm master password</label>

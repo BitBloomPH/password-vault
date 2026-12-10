@@ -8,7 +8,7 @@
  */
 
 export const CURRENT_METADATA_VERSION = 2
-export const CURRENT_BACKUP_VERSION = 1
+export const CURRENT_BACKUP_VERSION = 2
 
 type Json = Record<string, unknown>
 type Migration = (value: Json) => Json
@@ -17,7 +17,11 @@ const metadataMigrations: Record<number, Migration> = {
   // v2 adds the date the recovery key was last confirmed. Older vaults count from creation.
   1: (metadata) => ({ ...metadata, recoveryKeyVerifiedAt: metadata.createdAt }),
 }
-const backupMigrations: Record<number, Migration> = {}
+const backupMigrations: Record<number, Migration> = {
+  // v2 adds an optional manifest and drops readable entry dates. v1 has no manifest; its entry
+  // dates are left in place and ignored, since restore reads them from the encrypted entries.
+  1: (file) => file,
+}
 
 const NEWER_VAULT = 'This vault was saved by a newer version of the app. Update the app, then try again.'
 const UNSUPPORTED_VAULT = 'The vault data on this device is not in a supported format.'

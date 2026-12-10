@@ -4,6 +4,7 @@ import { InMemoryStorageAdapter } from '@/test/fakeStorageAdapter'
 import { CURRENT_METADATA_VERSION } from './migrations'
 import { cryptoService } from '@/services/crypto/CryptoService'
 import type { CardInput, PersonalInput, VaultMetadata, WifiInput } from '@/types/vault'
+import { bytesToBase64Url } from '@/utils/encoding'
 
 const MASTER_PASSWORD = 'correct-horse-battery-staple-1'
 const OTHER_PASSWORD = 'wrong-horse-battery-staple-2'
@@ -351,6 +352,65 @@ describe('VaultService', () => {
     })
   })
 
+  describe('key derivation strength', () => {
+    const OLD_ITERATIONS = 600_000
+
+    it('creates new vaults with 1,000,000 iterations', async () => {
+      await vault.setup(MASTER_PASSWORD)
+      expect((await storage.getMetadata())!.kdf.iterations).toBe(1_000_000)
+    })
+
+    it('upgrades an older vault to the current iterations when unlocked with the master password', async () => {
+      const recoveryKey = await vault.setup(MASTER_PASSWORD)
+      await vault.saveEntry(ENTRY)
+      // Rewrap the vault key under the old iteration count, as an older app version stored it.
+      const before = (await storage.getMetadata())!
+      const dekBytes = await cryptoService.decryptBytes(
+        await cryptoService.recoveryKeyToAesKey(recoveryKey),
+        before.recoveryWrappedDek,
+        'local-password-vault:recovery-wrap:v1',
+      )
+      const salt = cryptoService.randomSalt()
+      const oldKey = await cryptoService.deriveMasterKey(MASTER_PASSWORD, salt, OLD_ITERATIONS)
+      await storage.setMetadata({
+        ...before,
+        kdf: { ...before.kdf, iterations: OLD_ITERATIONS, salt: bytesToBase64Url(salt) },
+        masterWrappedDek: await cryptoService.encryptBytes(oldKey, dekBytes, 'local-password-vault:master-wrap:v1'),
+      })
+      vault.lock()
+
+      await vault.unlockWithMasterPassword(MASTER_PASSWORD)
+
+      const after = (await storage.getMetadata())!
+      expect(after.kdf.iterations).toBe(1_000_000)
+      expect(after.kdf.salt).not.toBe(bytesToBase64Url(salt))
+      expect(after.recoveryWrappedDek).toEqual(before.recoveryWrappedDek)
+      expect((await vault.listEntries())[0]).toMatchObject({ password: ENTRY.password })
+      vault.lock()
+      await vault.unlockWithMasterPassword(MASTER_PASSWORD)
+      vault.lock()
+      await vault.unlockWithRecoveryKey(recoveryKey)
+    })
+
+    it('leaves an older vault alone when the master password is wrong', async () => {
+      await vault.setup(MASTER_PASSWORD)
+      const metadata = (await storage.getMetadata())!
+      vault.lock()
+
+      await expect(vault.unlockWithMasterPassword(OTHER_PASSWORD)).rejects.toThrow('Incorrect master password.')
+      expect(await storage.getMetadata()).toEqual(metadata)
+    })
+
+    it('pads entries so their encrypted size does not reveal their length', async () => {
+      await vault.setup(MASTER_PASSWORD)
+      await vault.saveEntry({ ...ENTRY, notes: '' })
+      await vault.saveEntry({ ...ENTRY, title: 'Other', notes: 'a few words of notes' })
+
+      const [first, second] = await storage.listEntries()
+      expect(first.payload.ciphertext.length).toBe(second.payload.ciphertext.length)
+    })
+  })
+
   describe('master password policy', () => {
     const SHORT = 'Short-pw1!' // 10 characters
     const TOO_SHORT = 'Use a master password of at least 12 characters.'
@@ -367,6 +427,11 @@ describe('VaultService', () => {
       await expect(vault.recoverAndResetMasterPassword(recoveryKey, SHORT)).rejects.toThrow(TOO_SHORT)
       expect(vault.isUnlocked()).toBe(false)
       await vault.unlockWithMasterPassword(MASTER_PASSWORD)
+    })
+
+    it('refuses to create a vault with a common master password', async () => {
+      await expect(vault.setup('Password1234')).rejects.toThrow('This password is too common or easy to guess.')
+      expect(await storage.hasVault()).toBe(false)
     })
 
     it('refuses to change to a short master password', async () => {

@@ -3,9 +3,13 @@ import {
   DEFAULT_PASSWORD_LENGTH,
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
+  generatePassphrase,
   generatePassword,
+  pickPassphrase,
   randomIndex,
 } from './passwordGenerator'
+import { EFF_WORDS } from './effWordlist'
+import { masterPasswordProblem } from '@/utils/masterPassword'
 
 const UPPER = /[A-Z]/
 const LOWER = /[a-z]/
@@ -88,5 +92,38 @@ describe('randomIndex', () => {
     // 2^32 is not a multiple of 10: the last 6 values (2^32 - 6 .. 2^32 - 1) would favour 0–5.
     const top = 2 ** 32 - 1
     expect(randomIndex(10, sequence([top, top - 5, 4]))).toBe(4)
+  })
+})
+
+describe('EFF word list', () => {
+  it('has 7,776 different words', () => {
+    expect(EFF_WORDS).toHaveLength(7776)
+    expect(new Set(EFF_WORDS).size).toBe(7776)
+    expect(EFF_WORDS.every((word) => /^[a-z-]{3,9}$/.test(word))).toBe(true)
+  })
+})
+
+describe('pickPassphrase', () => {
+  it('joins the chosen words with hyphens', () => {
+    // A fixed "random" source: each draw returns the next value.
+    const values = [0, 1, 2, 3]
+    const random = (array: Uint32Array<ArrayBuffer>) => ((array[0] = values.shift()!), array)
+    expect(pickPassphrase(['apple', 'brick', 'cloud', 'delta', 'ember'], 4, random)).toBe('apple-brick-cloud-delta')
+  })
+})
+
+describe('generatePassphrase', () => {
+  it('gives 4 words from the EFF list that pass the master password rules', async () => {
+    for (let i = 0; i < 20; i++) {
+      const passphrase = await generatePassphrase()
+      // Split on the 3 separators only: a few list words (t-shirt, yo-yo) contain a hyphen.
+      expect(EFF_WORDS.some((word) => passphrase.startsWith(word + '-'))).toBe(true)
+      expect(masterPasswordProblem(passphrase), passphrase).toBe('')
+    }
+  })
+
+  it('differs between calls', async () => {
+    const results = new Set(await Promise.all(Array.from({ length: 10 }, () => generatePassphrase())))
+    expect(results.size).toBe(10)
   })
 })

@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import StatusAlert from '@/components/ui/StatusAlert.vue'
 import RestoreBackupButton from '@/components/vault/RestoreBackupButton.vue'
+import PassphraseSuggestion from '@/components/vault/PassphraseSuggestion.vue'
 import { useVaultStore } from '@/stores/vault'
 import { masterPasswordProblem } from '@/utils/masterPassword'
 
@@ -42,6 +43,12 @@ async function unlock(): Promise<void> {
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : 'Unable to unlock vault.'
   }
+}
+
+/** Puts a suggested passphrase in the new password field; the user types it again to confirm. */
+function useSuggestion(passphrase: string): void {
+  newPassword.value = passphrase
+  confirmNewPassword.value = ''
 }
 
 async function onRestored(): Promise<void> {
@@ -101,6 +108,10 @@ async function onRestored(): Promise<void> {
             required
             class="w-full rounded-xl border border-slate-300 px-3 py-3 outline-none focus:border-slate-500"
           />
+          <p class="mt-1 text-xs leading-5 text-slate-500">
+            At least 12 characters. A few unrelated words is strong and easy to remember.
+          </p>
+          <PassphraseSuggestion class="mt-3" @suggest="useSuggestion" />
         </div>
         <div>
           <label class="mb-1 block text-sm font-medium text-slate-700">Confirm new master password</label>

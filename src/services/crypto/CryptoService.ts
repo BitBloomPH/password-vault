@@ -11,8 +11,11 @@ const AES_LENGTH = 256
 const IV_BYTES = 12
 const SALT_BYTES = 16
 const RECOVERY_KEY_BYTES = 32
+/** Encrypted JSON is padded to a multiple of this, so its size hides how long the values are. */
+const JSON_PAD_BYTES = 256
 
-export const MASTER_KDF_ITERATIONS = 600_000
+/** Vaults made with fewer iterations are upgraded at their next master-password unlock. */
+export const MASTER_KDF_ITERATIONS = 1_000_000
 
 class CryptoService {
   randomBytes(length: number): Uint8Array {
@@ -107,7 +110,11 @@ class CryptoService {
   }
 
   async encryptJson<T>(key: CryptoKey, value: T, additionalData: string): Promise<EncryptedBlob> {
-    return this.encryptBytes(key, textEncoder.encode(JSON.stringify(value)), additionalData)
+    // Pad with trailing spaces: JSON.parse ignores them, so older readers decrypt it unchanged.
+    const json = textEncoder.encode(JSON.stringify(value))
+    const padded = new Uint8Array(Math.ceil((json.length + 1) / JSON_PAD_BYTES) * JSON_PAD_BYTES).fill(0x20)
+    padded.set(json)
+    return this.encryptBytes(key, padded, additionalData)
   }
 
   async decryptJson<T>(key: CryptoKey, blob: EncryptedBlob, additionalData: string): Promise<T> {

@@ -79,10 +79,21 @@ export interface StoredVaultEntry {
   updatedAt: string
 }
 
+/** An entry in a backup file: no readable dates, they are restored from the encrypted payload (v2). */
+export interface BackupEntry {
+  id: string
+  payload: EncryptedBlob
+}
+
 export interface VaultBackupFile {
   format: 'local-password-vault'
-  version: 1
+  version: 2
   exportedAt: string
   metadata: VaultMetadata
-  entries: StoredVaultEntry[]
+  entries: BackupEntry[]
+  /**
+   * Encrypted with the vault key: the export date and each entry's id and IV, so a restore can
+   * tell if entries were removed, swapped or added (v2). Missing when exported while locked.
+   */
+  manifest?: EncryptedBlob
 }

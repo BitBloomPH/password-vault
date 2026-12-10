@@ -1,4 +1,4 @@
-import type { StoredVaultEntry, VaultBackupFile, VaultMetadata } from '@/types/vault'
+import type { StoredVaultEntry, VaultMetadata } from '@/types/vault'
 
 export interface StorageAdapter {
   hasVault(): Promise<boolean>
@@ -8,7 +8,8 @@ export interface StorageAdapter {
   putEntry(entry: StoredVaultEntry): Promise<void>
   deleteEntry(id: string): Promise<void>
   clearEntries(): Promise<void>
-  replaceFromBackup(backup: VaultBackupFile): Promise<void>
+  /** Replaces the whole vault in one step (used by restore). */
+  replaceVault(metadata: VaultMetadata, entries: StoredVaultEntry[]): Promise<void>
   /** Non-secret: ISO timestamp of the last export or restored backup. */
   getLastBackupAt(): Promise<string | undefined>
   setLastBackupAt(isoTimestamp: string): Promise<void>

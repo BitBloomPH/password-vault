@@ -1,6 +1,7 @@
 import type { VaultBackupFile } from '@/types/vault'
 import type { StorageAdapter } from '@/services/storage/StorageAdapter'
 import { indexedDbStorage } from '@/services/storage/IndexedDbStorage'
+import { vaultService, type VaultService } from '@/services/vault/VaultService'
 import { localDateStamp } from '@/utils/dateStamp'
 import {
   browserPlatform,
@@ -45,8 +46,8 @@ function isMetadata(value: unknown): boolean {
   )
 }
 
-const isEntry = (value: unknown): boolean =>
-  isObject(value) && isText(value.id) && isBlob(value.payload) && isText(value.createdAt) && isText(value.updatedAt)
+// v1 entries also carry readable dates; they are ignored (restore reads them from the payload).
+const isEntry = (value: unknown): boolean => isObject(value) && isText(value.id) && isBlob(value.payload)
 
 /**
  * Parses and strictly checks a backup file's structure. It does not decrypt anything;
@@ -72,7 +73,8 @@ export function parseBackup(text: string): VaultBackupFile {
     !isMetadata(backup.metadata) ||
     !Array.isArray(entries) ||
     !entries.every(isEntry) ||
-    new Set(entries.map((entry: Json) => entry.id)).size !== entries.length
+    new Set(entries.map((entry: Json) => entry.id)).size !== entries.length ||
+    (backup.manifest !== undefined && !isBlob(backup.manifest))
   ) {
     throw new Error(UNSUPPORTED_FILE)
   }
@@ -81,19 +83,28 @@ export function parseBackup(text: string): VaultBackupFile {
 }
 
 export class BackupService {
-  constructor(private readonly storage: StorageAdapter) {}
+  constructor(
+    private readonly storage: StorageAdapter,
+    private readonly vault: Pick<VaultService, 'backupManifest'>,
+  ) {}
 
   async createBackup(): Promise<VaultBackupFile> {
     const metadata = await this.storage.getMetadata()
     if (!metadata) throw new Error('No vault exists on this device.')
 
-    return {
+    const exportedAt = new Date().toISOString()
+    // Only id and ciphertext: the dates stay inside the encrypted payload.
+    const entries = (await this.storage.listEntries()).map(({ id, payload }) => ({ id, payload }))
+    const backup: VaultBackupFile = {
       format: 'local-password-vault',
       version: CURRENT_BACKUP_VERSION,
-      exportedAt: new Date().toISOString(),
+      exportedAt,
       metadata,
-      entries: await this.storage.listEntries(),
+      entries,
     }
+    const manifest = await this.vault.backupManifest(exportedAt, entries)
+    if (manifest) backup.manifest = manifest
+    return backup
   }
 
   /**
@@ -117,4 +128,4 @@ export class BackupService {
   }
 }
 
-export const backupService = new BackupService(indexedDbStorage)
+export const backupService = new BackupService(indexedDbStorage, vaultService)

@@ -1,4 +1,6 @@
 import type {
+  BackupEntry,
+  EncryptedBlob,
   StoredVaultEntry,
   VaultBackupFile,
   VaultEntry,
@@ -18,15 +20,26 @@ import { readEntry, toEntryFields } from './entryTypes'
 const MASTER_WRAP_AAD = 'local-password-vault:master-wrap:v1'
 const RECOVERY_WRAP_AAD = 'local-password-vault:recovery-wrap:v1'
 const entryAad = (id: string) => `local-password-vault:entry:${id}:v1`
+const MANIFEST_AAD = 'local-password-vault:backup-manifest:v1'
 
 const WRONG_BACKUP_SECRET =
   'That master password or recovery key does not open this backup. Nothing was changed.'
 const DAMAGED_BACKUP = 'This backup is damaged and cannot be restored. Nothing was changed.'
+const ALTERED_BACKUP = 'This backup was changed after it was exported and cannot be restored. Nothing was changed.'
 const NOT_THIS_RECOVERY_KEY = 'That is not the recovery key for this vault.'
 
 function assertAcceptableMasterPassword(password: string): void {
   const problem = masterPasswordProblem(password)
   if (problem) throw new Error(problem)
+}
+
+/**
+ * What a backup manifest records: the export date and each entry's id and IV. A fresh IV is
+ * used for every save, so the IV pins the exact version of each entry. Sorted for comparison.
+ */
+function manifestContent(exportedAt: string, entries: BackupEntry[]) {
+  const pairs = entries.map((entry) => [entry.id, entry.payload.iv]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  return { exportedAt, entries: pairs }
 }
 
 export class VaultService {
@@ -105,21 +118,20 @@ export class VaultService {
 
   async unlockWithMasterPassword(masterPassword: string): Promise<void> {
     const metadata = await this.requireMetadata()
+    const dekBytes = await this.unwrapWithMasterPassword(metadata, masterPassword)
     try {
-      const masterKey = await cryptoService.deriveMasterKey(
-        masterPassword,
-        base64UrlToBytes(metadata.kdf.salt),
-        metadata.kdf.iterations,
-      )
-      const dekBytes = await cryptoService.decryptBytes(
-        masterKey,
-        metadata.masterWrappedDek,
-        MASTER_WRAP_AAD,
-      )
       this.dek = await cryptoService.importAesKey(dekBytes)
+      // Vaults made by older versions used fewer PBKDF2 iterations. Only an unlock has the
+      // password, so re-wrap the vault key at today's strength now.
+      if (metadata.kdf.iterations < MASTER_KDF_ITERATIONS) {
+        try {
+          await this.storage.setMetadata(await this.rewrapForNewPassword(metadata, dekBytes, masterPassword))
+        } catch {
+          // The vault still opens as before; the upgrade is tried again at the next unlock.
+        }
+      }
+    } finally {
       dekBytes.fill(0)
-    } catch {
-      throw new Error('Incorrect master password.')
     }
   }
 
@@ -177,21 +189,47 @@ export class VaultService {
       dekBytes.fill(0)
     }
 
+    // The manifest proves no entry was removed, added or swapped for an older copy since export.
+    if (backup.manifest) {
+      let recorded: unknown
+      try {
+        recorded = await cryptoService.decryptJson(dek, backup.manifest, MANIFEST_AAD)
+      } catch {
+        throw new Error(ALTERED_BACKUP)
+      }
+      if (JSON.stringify(recorded) !== JSON.stringify(manifestContent(backup.exportedAt, backup.entries))) {
+        throw new Error(ALTERED_BACKUP)
+      }
+    }
+
+    // Decrypting every entry proves each is intact, and gives back the dates the file doesn't show.
+    let entries: StoredVaultEntry[]
     try {
-      await Promise.all(
-        backup.entries.map(async (entry) =>
-          (await cryptoService.decryptBytes(dek, entry.payload, entryAad(entry.id))).fill(0),
-        ),
+      entries = await Promise.all(
+        backup.entries.map(async ({ id, payload }) => {
+          const fields = await cryptoService.decryptJson<Record<string, unknown>>(dek, payload, entryAad(id))
+          const date = (value: unknown) => (typeof value === 'string' ? value : backup.exportedAt)
+          return { id, payload, createdAt: date(fields.createdAt), updatedAt: date(fields.updatedAt) }
+        }),
       )
     } catch {
       throw new Error(DAMAGED_BACKUP)
     }
 
-    await this.storage.replaceFromBackup(backup)
+    await this.storage.replaceVault(backup.metadata, entries)
     await this.storage.setLastBackupAt(backup.exportedAt)
     // A "Remind me later" belonged to the replaced vault; don't let it hide this one's key check.
     await this.storage.setRecoveryCheckSnoozedUntil(undefined)
     this.dek = dek
+  }
+
+  /**
+   * The encrypted manifest for a backup of `entries` exported at `exportedAt`. Needs the vault
+   * key, so it is `undefined` while locked; such a backup restores without the check.
+   */
+  async backupManifest(exportedAt: string, entries: BackupEntry[]): Promise<EncryptedBlob | undefined> {
+    if (!this.dek) return undefined
+    return cryptoService.encryptJson(this.dek, manifestContent(exportedAt, entries), MANIFEST_AAD)
   }
 
   /** Number of stored (encrypted) entries. Non-secret, so it works while locked. */

@@ -18,8 +18,11 @@ const deviceEntryCount = ref(0)
 const secret = ref('')
 const exported = ref(false)
 
+// Date and time, so two backups from the same day can be told apart.
 const backupDate = computed(() =>
-  pending.value ? new Date(pending.value.exportedAt).toLocaleDateString() : '',
+  pending.value
+    ? new Date(pending.value.exportedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+    : '',
 )
 const plural = (count: number) => `${count} ${count === 1 ? 'entry' : 'entries'}`
 
@@ -87,6 +90,10 @@ async function restore(): Promise<void> {
     <form v-else class="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4" @submit.prevent="restore">
       <p class="text-sm text-slate-700">
         Backup from <span class="font-semibold">{{ backupDate }}</span> with {{ plural(pending.entries.length) }}.
+      </p>
+      <p v-if="!pending.manifest" class="text-xs leading-5 text-slate-500">
+        This backup was exported while the vault was locked, or by an older version of the app, so the app can't
+        check that no entries were removed from it. Restore it only if it came from you.
       </p>
 
       <div v-if="vault.initialized" class="space-y-2">

@@ -4,24 +4,27 @@ import { VaultService } from './VaultService'
 import { BackupService, parseBackup } from '@/services/backup/BackupService'
 import { InMemoryStorageAdapter } from '@/test/fakeStorageAdapter'
 import { CURRENT_METADATA_VERSION } from './migrations'
-import type { VaultBackupFile } from '@/types/vault'
+import type { StoredVaultEntry, VaultBackupFile } from '@/types/vault'
 
 const BACKUP_PASSWORD = 'correct-horse-battery-staple-1'
 const DEVICE_PASSWORD = 'device-vault-password-2'
 const ENTRY = { type: 'login' as const, title: 'Example', username: 'user', password: 's3cr3t-value', url: '', notes: '' }
 const WRONG_SECRET = 'That master password or recovery key does not open this backup. Nothing was changed.'
 const DAMAGED = 'This backup is damaged and cannot be restored. Nothing was changed.'
+const ALTERED = 'This backup was changed after it was exported and cannot be restored. Nothing was changed.'
 
 describe('VaultService.restoreBackup', () => {
   let backup: VaultBackupFile
   let recoveryKey: string
+  let sourceEntries: StoredVaultEntry[]
 
   beforeAll(async () => {
     const source = new InMemoryStorageAdapter()
     const sourceVault = new VaultService(source)
     recoveryKey = await sourceVault.setup(BACKUP_PASSWORD)
     await sourceVault.saveEntry(ENTRY)
-    backup = await new BackupService(source).createBackup()
+    sourceEntries = await source.listEntries()
+    backup = await new BackupService(source, sourceVault).createBackup()
   })
 
   let storage: InMemoryStorageAdapter
@@ -70,6 +73,27 @@ describe('VaultService.restoreBackup', () => {
     expect(await vault.listEntries()).toHaveLength(1)
   })
 
+  it('restores entry dates from the encrypted entries', async () => {
+    await vault.restoreBackup(backup, BACKUP_PASSWORD)
+    expect(await storage.listEntries()).toEqual(sourceEntries)
+  })
+
+  it('leaves the existing vault untouched when either copy of the vault key was changed', async () => {
+    await existingDeviceVault()
+    const flip = (text: string) => (text[0] === 'A' ? 'B' : 'A') + text.slice(1)
+    const badMaster = structuredClone(backup)
+    badMaster.metadata.masterWrappedDek.ciphertext = flip(badMaster.metadata.masterWrappedDek.ciphertext)
+    const badRecovery = structuredClone(backup)
+    badRecovery.metadata.recoveryWrappedDek.ciphertext = flip(badRecovery.metadata.recoveryWrappedDek.ciphertext)
+
+    await expect(vault.restoreBackup(badMaster, BACKUP_PASSWORD)).rejects.toThrow(WRONG_SECRET)
+    await expect(vault.restoreBackup(badRecovery, recoveryKey)).rejects.toThrow(WRONG_SECRET)
+
+    expect(vault.isUnlocked()).toBe(false)
+    await vault.unlockWithMasterPassword(DEVICE_PASSWORD)
+    expect((await vault.listEntries())[0].title).toBe('On device')
+  })
+
   it('records the backup export date as the last backup', async () => {
     await vault.restoreBackup(backup, BACKUP_PASSWORD)
     expect(await storage.getLastBackupAt()).toBe(backup.exportedAt)
@@ -110,8 +134,12 @@ describe('VaultService.restoreBackup', () => {
   it('rejects an entry moved under a different id', async () => {
     const swapped = structuredClone(backup)
     swapped.entries[0].id = 'some-other-id'
+    // The manifest catches it; without one, each entry's own id binding still does.
+    const { manifest, ...noManifest } = swapped
+    void manifest
 
-    await expect(vault.restoreBackup(swapped, BACKUP_PASSWORD)).rejects.toThrow(DAMAGED)
+    await expect(vault.restoreBackup(swapped, BACKUP_PASSWORD)).rejects.toThrow(ALTERED)
+    await expect(vault.restoreBackup(noManifest, BACKUP_PASSWORD)).rejects.toThrow(DAMAGED)
     expect(await storage.hasVault()).toBe(false)
   })
 
@@ -148,10 +176,82 @@ describe('VaultService.restoreBackup', () => {
     expect(await storage.getRecoveryCheckSnoozedUntil()).toBe(snoozedUntil)
   })
 
+  describe('manifest', () => {
+    let full: VaultBackupFile
+    let older: VaultBackupFile
+    let fullVault: VaultService
+    let editedId: string
+
+    beforeAll(async () => {
+      const source = new InMemoryStorageAdapter()
+      fullVault = new VaultService(source)
+      await fullVault.setup(BACKUP_PASSWORD)
+      const first = await fullVault.saveEntry(ENTRY)
+      await fullVault.saveEntry({ ...ENTRY, title: 'Second' })
+      older = await new BackupService(source, fullVault).createBackup()
+      editedId = first.id
+      await fullVault.saveEntry({ ...ENTRY, password: 'changed-later' }, editedId)
+      full = await new BackupService(source, fullVault).createBackup()
+    })
+
+    /** Expects `tampered` to be refused with the device vault left as it was. */
+    async function expectRefused(tampered: VaultBackupFile): Promise<void> {
+      await existingDeviceVault()
+      await expect(vault.restoreBackup(tampered, BACKUP_PASSWORD)).rejects.toThrow(ALTERED)
+      expect(vault.isUnlocked()).toBe(false)
+      await vault.unlockWithMasterPassword(DEVICE_PASSWORD)
+      expect((await vault.listEntries())[0].title).toBe('On device')
+    }
+
+    it('accepts an untouched backup', async () => {
+      await vault.restoreBackup(throughFile(full), BACKUP_PASSWORD)
+      expect(await vault.listEntries()).toHaveLength(2)
+    })
+
+    it('refuses a backup with an entry removed', async () => {
+      const tampered = structuredClone(full)
+      tampered.entries.pop()
+      await expectRefused(tampered)
+    })
+
+    it('refuses a backup with an entry swapped for an older copy of it', async () => {
+      const tampered = structuredClone(full)
+      const index = tampered.entries.findIndex((entry) => entry.id === editedId)
+      // The older copy is genuine (same vault key, same id), just out of date.
+      tampered.entries[index] = structuredClone(older.entries.find((entry) => entry.id === editedId)!)
+      await expectRefused(tampered)
+    })
+
+    it('refuses a backup with a changed export date', async () => {
+      const tampered = structuredClone(full)
+      tampered.exportedAt = new Date(Date.parse(full.exportedAt) + 60_000).toISOString()
+      await expectRefused(tampered)
+    })
+
+    it("refuses a backup carrying another backup's manifest", async () => {
+      await expectRefused({ ...structuredClone(full), manifest: older.manifest })
+    })
+
+    it('refuses a damaged manifest', async () => {
+      const tampered = structuredClone(full)
+      const ciphertext = tampered.manifest!.ciphertext
+      tampered.manifest!.ciphertext = (ciphertext[0] === 'A' ? 'B' : 'A') + ciphertext.slice(1)
+      await expectRefused(tampered)
+    })
+
+    it('restores a backup without a manifest (exported while locked or by an older app)', async () => {
+      const { manifest, ...withoutManifest } = structuredClone(full)
+      void manifest
+      await vault.restoreBackup(withoutManifest, BACKUP_PASSWORD)
+      expect(await vault.listEntries()).toHaveLength(2)
+    })
+  })
+
   it('restores a backup of an empty vault', async () => {
     const source = new InMemoryStorageAdapter()
-    await new VaultService(source).setup(BACKUP_PASSWORD)
-    const empty = await new BackupService(source).createBackup()
+    const sourceVault = new VaultService(source)
+    await sourceVault.setup(BACKUP_PASSWORD)
+    const empty = await new BackupService(source, sourceVault).createBackup()
     await existingDeviceVault()
 
     await vault.restoreBackup(empty, BACKUP_PASSWORD)
@@ -170,7 +270,7 @@ describe('backup file round trip', () => {
     const key = await sourceVault.setup(BACKUP_PASSWORD)
     await sourceVault.saveEntry(ENTRY)
     await sourceVault.saveEntry({ ...ENTRY, title: 'Second', notes: 'line one\nline two ✓' })
-    const file = throughFile(await new BackupService(source).createBackup())
+    const file = throughFile(await new BackupService(source, sourceVault).createBackup())
 
     const target = new VaultService(new InMemoryStorageAdapter())
     await target.restoreBackup(file, BACKUP_PASSWORD)
@@ -183,12 +283,28 @@ describe('backup file round trip', () => {
     expect(await target.listEntries()).toHaveLength(2)
   })
 
+  it('a backup made before manifests (backup v1, dated entries) restores with its dates', async () => {
+    const source = new InMemoryStorageAdapter()
+    const sourceVault = new VaultService(source)
+    await sourceVault.setup(BACKUP_PASSWORD)
+    await sourceVault.saveEntry(ENTRY)
+    const stored = await source.listEntries()
+    const old = JSON.parse(JSON.stringify(await new BackupService(source, sourceVault).createBackup()))
+    old.version = 1
+    delete old.manifest
+    old.entries = stored
+
+    const storage = new InMemoryStorageAdapter()
+    await new VaultService(storage).restoreBackup(throughFile(old), BACKUP_PASSWORD)
+    expect(await storage.listEntries()).toEqual(stored)
+  })
+
   it('a backup made before the recovery key check (metadata v1) restores, opens and is stored upgraded', async () => {
     const source = new InMemoryStorageAdapter()
     const sourceVault = new VaultService(source)
     const key = await sourceVault.setup(BACKUP_PASSWORD)
     await sourceVault.saveEntry(ENTRY)
-    const old = JSON.parse(JSON.stringify(await new BackupService(source).createBackup()))
+    const old = JSON.parse(JSON.stringify(await new BackupService(source, sourceVault).createBackup()))
     old.metadata.version = 1
     delete old.metadata.recoveryKeyVerifiedAt
 
@@ -210,7 +326,7 @@ describe('backup file round trip', () => {
     const source = new InMemoryStorageAdapter()
     const sourceVault = new VaultService(source)
     await sourceVault.setup(BACKUP_PASSWORD)
-    const before = throughFile(await new BackupService(source).createBackup())
+    const before = throughFile(await new BackupService(source, sourceVault).createBackup())
     await sourceVault.changeMasterPassword(BACKUP_PASSWORD, DEVICE_PASSWORD)
 
     const target = new VaultService(new InMemoryStorageAdapter())
@@ -223,7 +339,7 @@ describe('backup file round trip', () => {
     const source = new InMemoryStorageAdapter()
     const sourceVault = new VaultService(source)
     const oldKey = await sourceVault.setup(BACKUP_PASSWORD)
-    const before = throughFile(await new BackupService(source).createBackup())
+    const before = throughFile(await new BackupService(source, sourceVault).createBackup())
     const newKey = sourceVault.newRecoveryKey()
     await sourceVault.replaceRecoveryKey(BACKUP_PASSWORD, newKey)
 
