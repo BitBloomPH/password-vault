@@ -16,8 +16,9 @@ const CARD: CardInput = {
   cardholder: 'A Person',
   number: '4111111111111234',
   expiry: '01/30',
-  cvv: '123',
-  pin: '9876',
+  // Not bare digits: the "not stored in plaintext" test below would match them by chance in random ids/ciphertext.
+  cvv: 'cvv-123',
+  pin: 'pin-9876',
   notes: '',
 }
 const PERSONAL: PersonalInput = { type: 'personal', title: 'Locker', password: 'locker-pass', notes: 'gym' }
