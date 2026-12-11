@@ -3,11 +3,12 @@ import { ref } from 'vue'
 import StatusAlert from '@/components/ui/StatusAlert.vue'
 import PassphraseSuggestion from '@/components/vault/PassphraseSuggestion.vue'
 import { useVaultStore } from '@/stores/vault'
-import { masterPasswordProblem } from '@/utils/masterPassword'
+import { loadCommonPasswords, masterPasswordProblem } from '@/utils/masterPassword'
 
 const emit = defineEmits<{ changed: []; cancel: [] }>()
 
 const vault = useVaultStore()
+void loadCommonPasswords() // for the new password check; see masterPassword.ts
 const currentPassword = ref('')
 const newPassword = ref('')
 const confirmPassword = ref('')

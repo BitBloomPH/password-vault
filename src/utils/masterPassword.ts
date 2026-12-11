@@ -50,10 +50,34 @@ function isGuessable(password: string): boolean {
   return ONLY_COMMON_WORDS.test(letters) || inSequence(letters)
 }
 
+/** Common leaked passwords (see commonPasswords.ts), or null until loadCommonPasswords() has run. */
+let commonPasswords: Set<string> | null = null
+
+/**
+ * Loads the common-password list once. Screens that set a master password call it when they
+ * open, so the check on each keystroke includes the list; VaultService awaits it before saving.
+ */
+export async function loadCommonPasswords(): Promise<void> {
+  if (commonPasswords) return
+  const { COMMON_PASSWORDS } = await import('./commonPasswords')
+  commonPasswords = new Set(COMMON_PASSWORDS.split('\n'))
+}
+
+/**
+ * True if the password, or its core without leading/trailing digits and symbols, is on the
+ * leaked list: "ManchesterUnited", "liverpool2024!". Always false before the list is loaded.
+ */
+function isCommonPassword(password: string): boolean {
+  if (!commonPasswords) return false
+  const lower = password.toLowerCase()
+  const core = lower.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '')
+  return commonPasswords.has(lower) || commonPasswords.has(core)
+}
+
 /** Returns a user-facing problem with a new master password, or '' when it is acceptable. */
 export function masterPasswordProblem(value: string): string {
   // Count characters, not UTF-16 code units, so emoji are not double-counted.
   if ([...value].length < MASTER_PASSWORD_MIN_LENGTH || value.trim() === '') return TOO_SHORT
-  if (isGuessable(value)) return GUESSABLE
+  if (isGuessable(value) || isCommonPassword(value)) return GUESSABLE
   return ''
 }

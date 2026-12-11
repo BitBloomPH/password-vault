@@ -1,16 +1,19 @@
 # Local Password Vault
 
-A password vault that runs as an installed web app (PWA) on iPhone, built with Vue 3, TypeScript and Tailwind. There is no backend and no cloud sync: the vault is encrypted on the device and never leaves it except as an encrypted backup file you export yourself.
+A free password vault that runs in any modern browser and installs as a web app (PWA) on phones, tablets and computers, built with Vue 3, TypeScript and Tailwind. There is nothing to download: open **[vault.bitbloomph.com](https://vault.bitbloomph.com/)**. There is no backend and no cloud sync: the vault is encrypted on the device and never leaves it except as an encrypted backup file you export yourself.
 
-> **Security status:** This project is under active development and has
+Local Password Vault is a [BitBloom Community](https://bitbloomph.com/community) project, maintained by BitBloomPH.
+
+> **Security status:** This project has
 > **not** undergone an independent security audit. Do not yet rely on it as
 > the sole storage location for critical credentials. See
 > [SECURITY.md](SECURITY.md) for the full threat model and how to report
-> vulnerabilities.
+> vulnerabilities, and the [security self-review](docs/SECURITY_REVIEW.md)
+> for what has been checked so far.
 
 ## What it does
 
-- **Unlock** with a master password: at least 12 characters, with no symbol or capital-letter rules, because length matters more. Common passwords and easy patterns are refused (`Summer2026!`, `P@ssw0rd1234`, keyboard rows, repeats, dates and phone numbers). Setup offers **Suggest a passphrase**: 4 random words such as `tidal-mango-orbit-fence`, easier to remember than random characters and much stronger than a password people pick themselves. The rules apply only to new master passwords; an existing one still unlocks.
+- **Unlock** with a master password: at least 12 characters, with no symbol or capital-letter rules, because length matters more. Common passwords and easy patterns are refused (`Summer2026!`, `P@ssw0rd1234`, keyboard rows, repeats, dates and phone numbers), and so are about 20,000 common leaked passwords, even with digits or symbols added at either end (`liverpool2024!`). Setup offers **Suggest a passphrase**: 4 random words such as `tidal-mango-orbit-fence`, easier to remember than random characters and much stronger than a password people pick themselves. The rules apply only to new master passwords; an existing one still unlocks.
 - **Store four kinds of entry**: website logins (name, username, password, URL, notes), Wi-Fi (network name, password, security, notes), credit cards (label, name on card, number, expiry, CVV, PIN, notes) and personal passwords (name, password, notes). Passwords, card numbers, CVVs and PINs are masked until you tap Show. Entries saved before types existed open as website logins.
 - **Generate passwords**: 12–64 characters (default 20), symbols on or off, no look-alike characters (0 O 1 l I). A short strength hint rates passwords you type yourself.
 - **Copy** a password, username or card detail. The app tries to clear the clipboard about 30 seconds later (see [Clipboard](#clipboard)).
@@ -21,11 +24,22 @@ A password vault that runs as an installed web app (PWA) on iPhone, built with V
 - **Encrypted backups**: export a `.pvault` file and restore it on this or another device.
 - **Works offline** once installed. A banner offers new versions; the app never reloads under you.
 
-## Using it on iPhone
+## Using it
+
+Open [vault.bitbloomph.com](https://vault.bitbloomph.com/) in a modern browser. It works in a normal tab, but installing it gives it its own icon and lets it work offline.
+
+**On iPhone or iPad**
 
 1. Open the site in Safari and tap **Share → Add to Home Screen**.
 2. Open the app **from the Home Screen icon**, then create your vault there.
 3. Export a backup straight away (**Export backup**) and save it to Files or another safe place.
+
+**On Android or a computer**
+
+1. Open the site and use your browser's **Install app** or **Add to Home screen** option.
+2. Open the installed app, create your vault there, and export a backup straight away.
+
+Each browser and device keeps its own separate vault. To use it somewhere else, export a backup and restore it there (see [Backups](#backups)).
 
 ### iOS storage: read this first
 
@@ -44,7 +58,7 @@ A password vault that runs as an installed web app (PWA) on iPhone, built with V
   - checks the backup's encrypted manifest, which records the export time and the exact version of every entry, so a file with entries removed, added or swapped for older copies is refused,
   - decrypts every entry to make sure none is damaged.
 
-  If any step fails, nothing on the device changes. The restore screen shows the backup's date, time and entry count, warns how many entries will be replaced, and offers to export the current vault first. A backup exported while the vault was locked (the "export the current vault first" button on the unlock screen) or by an older app version has no manifest; it still restores, with a note that the app can't check it for removed entries.
+  If any step fails, nothing on the device changes. The restore screen shows the backup's date, time and entry count, warns how many entries will be replaced, and offers to export the current vault first. A backup exported while the vault was locked (the "export the current vault first" button on the unlock screen) or by an older app version has no manifest. It still restores, but only after you tick a box confirming you exported it yourself, because the app can't check it for removed entries (and someone who changed the file could have removed the manifest).
 - **Old backups keep the keys they were made with.** A backup opens with the master password that was current when it was exported, or the recovery key that was current then. After changing your master password or making a new recovery key, export a new backup.
 - **Backups from a newer app version are refused.** Update the app, then restore. Older backups are upgraded automatically.
 
@@ -221,9 +235,9 @@ BackupService ─┘      ├── IndexedDbStorage   ← iPhone PWA now
 
 ## Security scope
 
-This is **not an audited password manager**. Do not market or rely on it as production security software until it has had threat modelling, dependency review, platform-specific storage review and an independent security assessment.
+This is **not an audited password manager**. It is live and maintained, and has had a [security self-review](docs/SECURITY_REVIEW.md) against the OWASP ASVS checklist, but it has not yet had independent threat modelling, a platform-specific storage review or an independent security assessment. Until it has, don't describe it as audited or make it the only place you keep critical credentials.
 
-See [SECURITY.md](SECURITY.md) for the threat model and how to report a vulnerability privately.
+See [SECURITY.md](SECURITY.md) for the threat model and how to report a vulnerability privately, and [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) for what the self-review checked, what it found and what was fixed.
 
 ## Built with
 
@@ -243,3 +257,5 @@ vulnerability reporting) that must be enabled outside of this repo's files.
 Apache License 2.0 — see [LICENSE](LICENSE).
 
 The passphrase word list (`src/services/crypto/effWordlist.ts`) is the [EFF large wordlist](https://www.eff.org/dice) by the Electronic Frontier Foundation, licensed [CC BY 3.0 US](https://creativecommons.org/licenses/by/3.0/us/).
+
+The common-password list (`src/utils/commonPasswords.ts`) is filtered from [SecLists](https://github.com/danielmiessler/SecLists) (`xato-net-10-million-passwords-100000.txt`) by Daniel Miessler, licensed [MIT](https://github.com/danielmiessler/SecLists/blob/master/LICENSE).

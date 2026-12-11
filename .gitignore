@@ -14,3 +14,6 @@ coverage
 
 # Playwright e2e screenshots and temp files
 e2e/output/
+
+# Python bytecode cache from the e2e scripts
+__pycache__/
