@@ -94,6 +94,18 @@ describe('VaultService', () => {
     expect(vault.newRecoveryKey()).not.toBe(vault.newRecoveryKey())
   })
 
+  it('refuses a common leaked master password even if no screen loaded the list', async () => {
+    await expect(vault.setup('ManchesterUnited2024')).rejects.toThrow('too common or easy to guess')
+    expect(await storage.hasVault()).toBe(false)
+  })
+
+  it('refuses a common leaked password as the new master password', async () => {
+    await vault.setup(MASTER_PASSWORD)
+    await expect(vault.changeMasterPassword(MASTER_PASSWORD, 'liverpool2024!')).rejects.toThrow('too common or easy to guess')
+    vault.lock()
+    await expect(vault.unlockWithMasterPassword(MASTER_PASSWORD)).resolves.toBeUndefined()
+  })
+
   it('refuses a malformed pre-generated recovery key and stores nothing', async () => {
     await expect(vault.setup(MASTER_PASSWORD, 'not-a-real-recovery-key')).rejects.toThrow('Invalid recovery key.')
     expect(await storage.hasVault()).toBe(false)

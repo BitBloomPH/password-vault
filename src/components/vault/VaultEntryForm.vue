@@ -239,6 +239,7 @@ function submit(): void {
             autocapitalize="off"
             inputmode="numeric"
             autocomplete="off"
+            spellcheck="false"
             class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 font-mono outline-none transition focus:border-slate-500"
           />
         </div>
@@ -253,6 +254,7 @@ function submit(): void {
             autocapitalize="off"
             inputmode="numeric"
             autocomplete="off"
+            spellcheck="false"
             class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 font-mono outline-none transition focus:border-slate-500"
           />
         </div>
@@ -334,9 +336,12 @@ function submit(): void {
 
     <div>
       <label class="mb-1 block text-sm font-medium text-slate-700">Notes</label>
+      <!-- Notes often hold secrets: keep cloud spellcheck and autocorrect away from them. -->
       <textarea
         v-model="form.notes"
         rows="3"
+        autocorrect="off"
+        spellcheck="false"
         class="w-full resize-none rounded-xl border border-slate-300 bg-white px-3 py-2.5 outline-none transition focus:border-slate-500"
       />
     </div>

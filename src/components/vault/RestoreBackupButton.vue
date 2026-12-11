@@ -17,6 +17,9 @@ const pending = ref<VaultBackupFile | null>(null)
 const deviceEntryCount = ref(0)
 const secret = ref('')
 const exported = ref(false)
+/** A backup without a manifest can't be checked for removed entries, so the user must confirm it. */
+const trustUncheckedBackup = ref(false)
+const needsTrust = computed(() => Boolean(pending.value && !pending.value.manifest))
 
 // Date and time, so two backups from the same day can be told apart.
 const backupDate = computed(() =>
@@ -30,6 +33,7 @@ function reset(): void {
   pending.value = null
   secret.value = ''
   exported.value = false
+  trustUncheckedBackup.value = false
   error.value = ''
 }
 
@@ -58,7 +62,7 @@ async function exportCurrentFirst(): Promise<void> {
 }
 
 async function restore(): Promise<void> {
-  if (!pending.value || !secret.value) return
+  if (!pending.value || !secret.value || (needsTrust.value && !trustUncheckedBackup.value)) return
   error.value = ''
   try {
     await vault.restoreBackup(pending.value, secret.value)
@@ -91,10 +95,18 @@ async function restore(): Promise<void> {
       <p class="text-sm text-slate-700">
         Backup from <span class="font-semibold">{{ backupDate }}</span> with {{ plural(pending.entries.length) }}.
       </p>
-      <p v-if="!pending.manifest" class="text-xs leading-5 text-slate-500">
-        This backup was exported while the vault was locked, or by an older version of the app, so the app can't
-        check that no entries were removed from it. Restore it only if it came from you.
-      </p>
+      <!-- No manifest: removed or rolled-back entries can't be detected (the manifest may have been stripped). -->
+      <StatusAlert v-if="needsTrust" kind="warning" data-testid="unchecked-backup-warning">
+        <p>
+          This backup has no tamper check, so the app can't tell if entries were removed or replaced with older
+          copies. That happens when a backup is exported while the vault is locked or by an older version of the app,
+          but someone who changed the file could also have removed the check.
+        </p>
+        <label class="mt-2 flex items-start gap-2 font-medium">
+          <input v-model="trustUncheckedBackup" type="checkbox" class="mt-1" />
+          I exported this backup myself and it hasn't been out of my control.
+        </label>
+      </StatusAlert>
 
       <div v-if="vault.initialized" class="space-y-2">
         <StatusAlert kind="error">
@@ -141,7 +153,7 @@ async function restore(): Promise<void> {
         <button
           type="submit"
           class="flex-1 rounded-xl bg-slate-950 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
-          :disabled="vault.busy || !secret"
+          :disabled="vault.busy || !secret || (needsTrust && !trustUncheckedBackup)"
         >
           {{ vault.busy ? 'Checking…' : vault.initialized ? 'Replace and restore' : 'Restore' }}
         </button>

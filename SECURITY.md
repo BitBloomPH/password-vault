@@ -2,25 +2,26 @@
 
 ## Project status
 
-**This project has not undergone an independent security audit.** It is under
-active development. Do not rely on it as your sole storage location for
-critical credentials yet, and do not treat it as production-ready,
-audited, "unhackable", or formally verified — it is none of those things.
+**This project has not undergone an independent security audit.** It is live
+at https://vault.bitbloomph.com/ and maintained by BitBloomPH as a free
+community project. Until it has been independently audited, do not make it
+the only place you keep critical credentials (always keep an exported
+backup), and do not describe it as audited, "unhackable", or formally
+verified.
 
 ## Supported versions
 
-There are no tagged releases yet; this project is pre-1.0. Security fixes
-land on `main` only. Once tagged releases exist, this section will list
-which versions receive fixes.
+Only the current live version at https://vault.bitbloomph.com/ is
+supported. Security fixes land on `main` and are deployed there, and the
+installed app offers each update with an in-app banner.
 
 ## Reporting a vulnerability
 
 **Please do not open a public GitHub issue for a security vulnerability.**
 
 The preferred way to report a vulnerability is
-[GitHub Private Vulnerability Reporting](https://github.com/Bry-Dev/password-vault/security/advisories/new)
-on this repository (Security tab → "Report a vulnerability"), if it is
-enabled. This lets maintainers see and discuss the report privately before
+[GitHub Private Vulnerability Reporting](https://github.com/BitBloomPH/password-vault/security/advisories/new)
+on this repository (Security tab → "Report a vulnerability"). This lets maintainers see and discuss the report privately before
 any public disclosure.
 
 If private reporting is unavailable, contact the maintainer directly rather
@@ -39,7 +40,7 @@ contents. Use synthetic example data when demonstrating an issue.
 
 ## Threat model assumptions
 
-This scaffold aims to protect vault contents if the IndexedDB database or exported `.pvault` file is copied while the vault is locked.
+The vault aims to protect vault contents if the IndexedDB database or exported `.pvault` file is copied while the vault is locked.
 
 It does not protect against:
 
@@ -62,6 +63,6 @@ It does not protect against:
 - Keep decrypted vault data in memory only while unlocked.
 - Export only encrypted records and wrapped key material.
 
-## Before production use
+## Independent review
 
-Perform a dedicated threat model and independent security review. Password managers are high-value security software; a working demo is not the same as an audited implementation.
+The vault has not yet had a dedicated threat model or an independent security review. Until it has, it is not described as audited. Password managers are high-value security software, and working reliably day to day is not the same as passing an independent audit.

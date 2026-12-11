@@ -5,7 +5,7 @@ import StatusAlert from '@/components/ui/StatusAlert.vue'
 import RestoreBackupButton from '@/components/vault/RestoreBackupButton.vue'
 import PassphraseSuggestion from '@/components/vault/PassphraseSuggestion.vue'
 import { useVaultStore } from '@/stores/vault'
-import { masterPasswordProblem } from '@/utils/masterPassword'
+import { loadCommonPasswords, masterPasswordProblem } from '@/utils/masterPassword'
 
 const vault = useVaultStore()
 const router = useRouter()
@@ -29,6 +29,7 @@ async function unlock(): Promise<void> {
     if (mode.value === 'master') {
       await vault.unlockWithMasterPassword(secret.value)
     } else {
+      await loadCommonPasswords()
       const problem = masterPasswordProblem(newPassword.value)
       if (problem) throw new Error(problem)
       if (newPassword.value !== confirmNewPassword.value) {

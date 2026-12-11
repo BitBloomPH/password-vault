@@ -1,4 +1,5 @@
 """Browser check of the backup restore flow, using dummy data only."""
+import json
 import os
 import sys
 from playwright.sync_api import sync_playwright, expect
@@ -76,6 +77,14 @@ with sync_playwright() as p:
     bad_path = os.path.join(OUT, 'not-a-backup.pvault')
     with open(bad_path, 'w') as f:
         f.write('not json')
+    # The same backup with its tamper check (manifest) removed, as an attacker could do.
+    unchecked_path = os.path.join(OUT, 'dummy-backup-no-manifest.pvault')
+    with open(backup_path) as f:
+        stripped = json.load(f)
+    assert 'manifest' in stripped, 'an unlocked export should carry a manifest'
+    del stripped['manifest']
+    with open(unchecked_path, 'w') as f:
+        json.dump(stripped, f)
     src.close()
 
     # 2. Fresh device: restore from the setup screen.
@@ -93,6 +102,7 @@ with sync_playwright() as p:
         pick_file(page, backup_path)
         expect(page.get_by_text('with 1 entry.')).to_be_visible()
         expect(page.get_by_text('Restoring replaces the vault')).to_have_count(0)
+        expect(page.get_by_test_id('unchecked-backup-warning')).to_have_count(0)
         expect(page.get_by_role('button', name='Restore', exact=True)).to_be_disabled()
         shot(page, '1-setup-restore-panel')
     check('setup: preview shows 1 entry, no replace warning, Restore disabled until typed', preview_shown)
@@ -125,6 +135,27 @@ with sync_playwright() as p:
         expect(page.get_by_text('Dummy Site')).to_be_visible()
     check('setup: restored vault survives reload and unlocks with backup password', reload_then_backup_pw_unlocks)
     fresh.close()
+
+    # 2b. Fresh device, backup without a manifest: restore needs an explicit confirmation.
+    unchecked = browser.new_context(**phone)
+    page = new_page(unchecked)
+    page.goto(f'{URL}/setup')
+    page.wait_for_load_state('networkidle')
+
+    def unchecked_backup_needs_confirmation():
+        pick_file(page, unchecked_path)
+        expect(page.get_by_test_id('unchecked-backup-warning')).to_be_visible()
+        page.locator('#restore-secret').fill(recovery_key)
+        restore = page.get_by_role('button', name='Restore', exact=True)
+        expect(restore).to_be_disabled()
+        shot(page, '12-setup-unchecked-backup')
+        page.get_by_label('I exported this backup myself').check()
+        expect(restore).to_be_enabled()
+        restore.click()
+        page.wait_for_url('**/vault', timeout=20000)
+        expect(page.get_by_text('Dummy Site')).to_be_visible()
+    check('setup: backup without a manifest restores only after confirming', unchecked_backup_needs_confirmation)
+    unchecked.close()
 
     # 3. Device with its own vault: restore from the unlock screen.
     dev = browser.new_context(**phone)

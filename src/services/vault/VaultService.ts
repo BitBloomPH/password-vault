@@ -11,7 +11,7 @@ import { bytesToBase64Url, base64UrlToBytes } from '@/utils/encoding'
 import { cryptoService, MASTER_KDF_ITERATIONS } from '@/services/crypto/CryptoService'
 import type { StorageAdapter } from '@/services/storage/StorageAdapter'
 import { indexedDbStorage } from '@/services/storage/IndexedDbStorage'
-import { masterPasswordProblem } from '@/utils/masterPassword'
+import { loadCommonPasswords, masterPasswordProblem } from '@/utils/masterPassword'
 import { AUTO_LOCK_CHOICES, parseAutoLockMinutes, type AutoLockMinutes } from '@/utils/autoLock'
 import { isRecoveryCheckDue, recoveryCheckSnoozeUntil } from '@/utils/recoveryCheck'
 import { CURRENT_METADATA_VERSION, migrateVaultMetadata } from './migrations'
@@ -28,7 +28,9 @@ const DAMAGED_BACKUP = 'This backup is damaged and cannot be restored. Nothing w
 const ALTERED_BACKUP = 'This backup was changed after it was exported and cannot be restored. Nothing was changed.'
 const NOT_THIS_RECOVERY_KEY = 'That is not the recovery key for this vault.'
 
-function assertAcceptableMasterPassword(password: string): void {
+async function assertAcceptableMasterPassword(password: string): Promise<void> {
+  // The screens load the list too, but the rule must hold even if they haven't finished.
+  await loadCommonPasswords()
   const problem = masterPasswordProblem(password)
   if (problem) throw new Error(problem)
 }
@@ -65,7 +67,7 @@ export class VaultService {
    * (from `newRecoveryKey`); one is generated when omitted. Returns the recovery key.
    */
   async setup(masterPassword: string, recoveryKey = this.newRecoveryKey()): Promise<string> {
-    assertAcceptableMasterPassword(masterPassword)
+    await assertAcceptableMasterPassword(masterPassword)
     if (await this.storage.hasVault()) {
       throw new Error('A vault already exists on this device.')
     }
@@ -153,7 +155,7 @@ export class VaultService {
 
 
   async recoverAndResetMasterPassword(recoveryKey: string, newPassword: string): Promise<void> {
-    assertAcceptableMasterPassword(newPassword)
+    await assertAcceptableMasterPassword(newPassword)
     const metadata = await this.requireMetadata()
 
     try {
@@ -309,7 +311,7 @@ export class VaultService {
    * Entries and the recovery wrapper are untouched. A wrong current password changes nothing.
    */
   async changeMasterPassword(currentPassword: string, newPassword: string): Promise<void> {
-    assertAcceptableMasterPassword(newPassword)
+    await assertAcceptableMasterPassword(newPassword)
     const metadata = await this.requireMetadata()
 
     const dekBytes = await this.unwrapWithMasterPassword(metadata, currentPassword)

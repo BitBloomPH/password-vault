@@ -6,7 +6,7 @@ import RestoreBackupButton from '@/components/vault/RestoreBackupButton.vue'
 import EmergencyKitPanel from '@/components/vault/EmergencyKitPanel.vue'
 import PassphraseSuggestion from '@/components/vault/PassphraseSuggestion.vue'
 import { useVaultStore } from '@/stores/vault'
-import { masterPasswordProblem } from '@/utils/masterPassword'
+import { loadCommonPasswords, masterPasswordProblem } from '@/utils/masterPassword'
 import { recoveryKeysMatch } from '@/utils/recoveryKey'
 
 const vault = useVaultStore()
@@ -27,6 +27,7 @@ const copied = ref(false)
 const copiedToClipboard = ref(false)
 
 onMounted(async () => {
+  void loadCommonPasswords() // for the master password check; see masterPassword.ts
   await vault.bootstrap()
   if (vault.initialized) await router.replace('/unlock')
 })
