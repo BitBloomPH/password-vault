@@ -8,7 +8,10 @@ import { CURRENT_BACKUP_VERSION, CURRENT_METADATA_VERSION } from '@/services/vau
 
 const MASTER_PASSWORD = 'correct-horse-battery-staple-1'
 const ENTRY = { type: 'login' as const, title: 'Example', username: 'user', password: 's3cr3t-value', url: '', notes: '' }
-// Every entry type, with values distinctive enough to search the exported text for.
+// Every entry type, with values distinctive enough to search the exported text for. Short digit-only
+// values (like a bare CVV '417') can appear by chance inside random ids or ciphertext, so every value
+// is either long enough that a chance match is practically impossible, or contains a '/' (which
+// UUIDs, base64url and ISO dates never do).
 const OTHER_ENTRIES = [
   { type: 'wifi' as const, title: 'Home-Network', password: 'wifi-pass-778', security: 'WPA3' as const, notes: 'router-note' },
   {
@@ -17,8 +20,8 @@ const OTHER_ENTRIES = [
     cardholder: 'Card-Holder-Name',
     number: '4111111111119876',
     expiry: '07/31',
-    cvv: '417',
-    pin: '8642',
+    cvv: 'cvv-417',
+    pin: 'pin-8642',
     notes: 'card-note',
   },
   { type: 'personal' as const, title: 'Gym-Locker', password: 'locker-pass-551', notes: 'personal-note' },
