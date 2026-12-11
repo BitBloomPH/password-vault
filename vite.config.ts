@@ -22,7 +22,7 @@ export default defineConfig({
     VitePWA({
       // Never reload underneath the user: a new version waits until they tap "Update now".
       registerType: 'prompt',
-      includeAssets: ['apple-touch-icon.png'],
+      includeAssets: ['apple-touch-icon.png', 'favicon.ico', 'favicon-32.png'],
       manifest: {
         name: 'Local Password Vault',
         short_name: 'Local Vault',
