@@ -1,42 +1,36 @@
 version: 2
 
+# Security updates ignore the schedule, cooldown and groups below: they open
+# their own PR as soon as an advisory lands. They must be reviewed and merged
+# manually — no auto-merge is configured.
+
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 10
+      interval: monthly
+    # Wait a week after a release before proposing it, so a hijacked or broken
+    # version has time to be caught and pulled from npm first.
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
     groups:
-      vue-ecosystem:
+      # All minor/patch bumps arrive as one PR. Major versions still get their
+      # own PR so they can be reviewed (or closed) separately.
+      npm-minor-and-patch:
         patterns:
-          - "vue*"
-          - "@vue/*"
-          - "pinia"
+          - "*"
         update-types:
           - minor
           - patch
-      build-tooling:
-        patterns:
-          - "vite*"
-          - "@vitejs/*"
-          - "tailwindcss"
-          - "@tailwindcss/*"
-          - "typescript"
-          - "vue-tsc"
-        update-types:
-          - minor
-          - patch
-      test-tooling:
-        patterns:
-          - "vitest"
-          - "@vitest/*"
-        update-types:
-          - minor
-          - patch
-    # Security updates always open their own PR regardless of grouping and
-    # must be reviewed and merged manually — no auto-merge is configured.
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns:
+          - "*"
